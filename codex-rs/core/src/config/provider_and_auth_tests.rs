@@ -13,6 +13,7 @@ use codex_config::ConfigLayerStack;
 use codex_config::RequirementSource;
 use codex_config::Sourced;
 use codex_config::config_toml::ConfigToml;
+use codex_config::types::ChatgptAccountSelection;
 use codex_exec_server::LOCAL_FS;
 use codex_features::Feature;
 use codex_login::CodexAuth;
@@ -839,4 +840,26 @@ fn test_resolve_oss_provider_explicit_overrides_global() {
 
     let result = resolve_oss_provider(Some("explicit-provider"), &config_toml);
     assert_eq!(result, Some("explicit-provider".to_string()));
+}
+
+#[tokio::test]
+async fn config_resolves_round_robin_chatgpt_account_selection() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    let cfg = ConfigToml {
+        chatgpt_account_selection: ChatgptAccountSelection::RoundRobin,
+        ..Default::default()
+    };
+
+    let config = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        codex_home.abs(),
+    )
+    .await?;
+
+    assert_eq!(
+        config.chatgpt_account_selection,
+        ChatgptAccountSelection::RoundRobin
+    );
+    Ok(())
 }

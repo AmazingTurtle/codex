@@ -24,19 +24,23 @@ pub(super) fn with_context(
     source: impl Into<anyhow::Error>,
 ) -> std::io::Error {
     let mut source = source.into();
+    let mut kind = std::io::ErrorKind::Other;
     let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(source.as_ref());
     while let Some(error) = cause {
-        if let Some(error) = error.downcast_ref::<serde_json::Error>()
-            && error.is_data()
-        {
-            // Discard the entire chain: serde errors and their context may contain credentials.
-            source = anyhow::anyhow!(
-                "invalid credential JSON ({:?} at line {} column {})",
-                error.classify(),
-                error.line(),
-                error.column(),
-            );
-            break;
+        if let Some(error) = error.downcast_ref::<serde_json::Error>() {
+            if !error.is_io() {
+                kind = std::io::ErrorKind::InvalidData;
+            }
+            if error.is_data() {
+                // Discard the entire chain: serde errors and their context may contain credentials.
+                source = anyhow::anyhow!(
+                    "invalid credential JSON ({:?} at line {} column {})",
+                    error.classify(),
+                    error.line(),
+                    error.column(),
+                );
+                break;
+            }
         }
         cause = if let Some(error) = error.downcast_ref::<std::io::Error>() {
             // io::Error::source() skips its contained error.
@@ -45,5 +49,5 @@ pub(super) fn with_context(
             error.source()
         };
     }
-    std::io::Error::other(CredentialStorageError { context, source })
+    std::io::Error::new(kind, CredentialStorageError { context, source })
 }

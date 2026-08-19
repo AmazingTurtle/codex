@@ -133,6 +133,7 @@ async fn scoped_auth_ignores_scope_for_non_openai_provider() {
             agent_identity_policy: AgentIdentityAuthPolicy::JwtOnly,
             session_source: SessionSource::Cli,
             agent_identity_session_fallback: AgentIdentitySessionFallback::default(),
+            chatgpt_account_id: None,
         })
         .await
         .expect("auth should resolve");

@@ -39,6 +39,27 @@ pub(super) fn telemetry(
     )
 }
 
+pub(in crate::auth) fn record_failed_save(
+    mode: AuthCredentialsStoreMode,
+    kind: AuthKeyringBackendKind,
+    error: &std::io::Error,
+) {
+    let store = match mode {
+        AuthCredentialsStoreMode::File => Store::File,
+        AuthCredentialsStoreMode::Ephemeral => Store::Ephemeral,
+        AuthCredentialsStoreMode::Keyring | AuthCredentialsStoreMode::Auto => keyring_store(kind),
+    };
+    let mut telemetry = telemetry(mode, kind, Operation::Save);
+    let result: std::io::Result<()> = Err(std::io::Error::new(error.kind(), error.to_string()));
+    telemetry.record_save_attempt(store, &result);
+    if matches!(
+        mode,
+        AuthCredentialsStoreMode::Keyring | AuthCredentialsStoreMode::Auto
+    ) {
+        telemetry.record_secure_error(error);
+    }
+}
+
 pub(super) fn observe(
     inner: Arc<dyn AuthStorageBackend>,
     mode: AuthCredentialsStoreMode,

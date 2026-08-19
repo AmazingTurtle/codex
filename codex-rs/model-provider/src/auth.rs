@@ -58,6 +58,7 @@ pub struct ProviderAuthScope {
     pub agent_identity_policy: AgentIdentityAuthPolicy,
     pub session_source: SessionSource,
     pub agent_identity_session_fallback: AgentIdentitySessionFallback,
+    pub chatgpt_account_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -387,6 +388,7 @@ pub(crate) async fn resolve_provider_auth_for_scope(
         agent_identity_policy,
         session_source,
         agent_identity_session_fallback,
+        chatgpt_account_id,
     } = scope;
     if let Some(CodexAuth::AgentIdentity(agent_identity_auth)) = auth {
         return Ok(ResolvedProviderAuth::for_agent_identity(
@@ -404,10 +406,23 @@ pub(crate) async fn resolve_provider_auth_for_scope(
         return resolve_provider_auth(auth, provider).map(ResolvedProviderAuth::new);
     };
 
-    match auth_manager
-        .agent_identity_auth(agent_identity_policy, session_source)
-        .await
-    {
+    let agent_identity_auth = match chatgpt_account_id.as_deref() {
+        Some(account_id) => {
+            auth_manager
+                .agent_identity_auth_for_chatgpt_account(
+                    account_id,
+                    agent_identity_policy,
+                    session_source,
+                )
+                .await
+        }
+        None => {
+            auth_manager
+                .agent_identity_auth(agent_identity_policy, session_source)
+                .await
+        }
+    };
+    match agent_identity_auth {
         Ok(Some(agent_identity_auth)) => Ok(ResolvedProviderAuth::for_agent_identity(
             agent_identity_auth,
         )),

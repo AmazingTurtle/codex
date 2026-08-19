@@ -62,7 +62,25 @@ pub(crate) async fn resolve_request_auth(
                 }
 
                 let credential = match &manager {
-                    Some(manager) => manager.auth().await,
+                    Some(manager) => match scope
+                        .as_ref()
+                        .and_then(|scope| scope.chatgpt_account_id.as_deref())
+                    {
+                        Some(account_id) if crate::provider_uses_first_party_auth_path(&info) => {
+                            Some(
+                                manager
+                                    .auth_for_chatgpt_account(account_id)
+                                    .await?
+                                    .ok_or_else(|| {
+                                        std::io::Error::new(
+                                            std::io::ErrorKind::NotFound,
+                                            crate::PinnedChatgptAccountUnavailable::new(account_id),
+                                        )
+                                    })?,
+                            )
+                        }
+                        _ => manager.auth().await,
+                    },
                     None => None,
                 };
                 let mut resolved = match scope {

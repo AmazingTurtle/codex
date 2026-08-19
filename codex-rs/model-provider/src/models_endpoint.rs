@@ -209,6 +209,35 @@ impl OpenAiModelsEndpoint {
                 .map(str::to_owned),
         )
         .await?;
+        self.fetch_models_with_auth(resolved, client_version, http_client_factory)
+            .await
+    }
+
+    async fn list_models_with_auth(
+        &self,
+        auth: Option<CodexAuth>,
+        client_version: &str,
+        http_client_factory: HttpClientFactory,
+    ) -> CoreResult<ModelsEndpointResponse> {
+        let mut resolved = crate::ResolvedProviderAuth::new(crate::auth::resolve_provider_auth(
+            auth.as_ref(),
+            &self.provider_info,
+        )?);
+        resolved.credential = auth;
+        timeout(
+            MODELS_REFRESH_TIMEOUT,
+            self.fetch_models_with_auth(resolved, client_version, http_client_factory),
+        )
+        .await
+        .map_err(|_| CodexErr::RequestTimeout)?
+    }
+
+    async fn fetch_models_with_auth(
+        &self,
+        resolved: crate::ResolvedProviderAuth,
+        client_version: &str,
+        http_client_factory: HttpClientFactory,
+    ) -> CoreResult<ModelsEndpointResponse> {
         let auth = resolved.credential.clone();
         let metric_auth_mode = if self.has_provider_api_key()
             || auth.as_ref().is_some_and(CodexAuth::is_api_key_auth)
@@ -410,6 +439,15 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
             client_version,
             http_client_factory,
         ))
+    }
+
+    fn list_models_for_auth<'a>(
+        &'a self,
+        auth: CodexAuth,
+        client_version: &'a str,
+        http_client_factory: HttpClientFactory,
+    ) -> ModelsEndpointFuture<'a, CoreResult<ModelsEndpointResponse>> {
+        Box::pin(self.list_models_with_auth(Some(auth), client_version, http_client_factory))
     }
 }
 

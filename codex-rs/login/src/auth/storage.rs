@@ -74,6 +74,14 @@ pub struct AuthDotJson {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bedrock_access_keys: Option<BedrockAccessKeysAuth>,
+
+    /// Other persisted ChatGPT accounts. The top-level credential remains the
+    /// active account for backward compatibility with older Codex releases.
+    ///
+    /// Older releases ignore this field and may discard these alternate
+    /// credentials if they subsequently rewrite the auth record.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accounts: Vec<AuthDotJson>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq)]
@@ -697,6 +705,8 @@ impl AuthStorageBackend for EphemeralAuthStorage {
     }
 }
 
+pub(super) use storage_telemetry::record_failed_save;
+
 pub(super) fn create_auth_storage(
     codex_home: PathBuf,
     mode: AuthCredentialsStoreMode,
@@ -706,14 +716,22 @@ pub(super) fn create_auth_storage(
     create_auth_storage_with_store(codex_home, mode, keyring_store, keyring_backend_kind)
 }
 
-fn create_auth_storage_with_store(
+pub(super) fn create_unobserved_auth_storage(
+    codex_home: PathBuf,
+    mode: AuthCredentialsStoreMode,
+    keyring_backend_kind: AuthKeyringBackendKind,
+) -> Arc<dyn AuthStorageBackend> {
+    let keyring_store: Arc<dyn KeyringStore> = Arc::new(DefaultKeyringStore);
+    create_raw_auth_storage_with_store(codex_home, mode, keyring_store, keyring_backend_kind)
+}
+
+fn create_raw_auth_storage_with_store(
     codex_home: PathBuf,
     mode: AuthCredentialsStoreMode,
     keyring_store: Arc<dyn KeyringStore>,
     keyring_backend_kind: AuthKeyringBackendKind,
 ) -> Arc<dyn AuthStorageBackend> {
-    let commit_home = codex_home.clone();
-    let storage: Arc<dyn AuthStorageBackend> = match mode {
+    match mode {
         AuthCredentialsStoreMode::File => Arc::new(FileAuthStorage::new(codex_home)),
         AuthCredentialsStoreMode::Keyring => {
             create_keyring_auth_storage(codex_home, keyring_store, keyring_backend_kind, mode)
@@ -724,7 +742,18 @@ fn create_auth_storage_with_store(
             keyring_backend_kind,
         )),
         AuthCredentialsStoreMode::Ephemeral => Arc::new(EphemeralAuthStorage::new(codex_home)),
-    };
+    }
+}
+
+fn create_auth_storage_with_store(
+    codex_home: PathBuf,
+    mode: AuthCredentialsStoreMode,
+    keyring_store: Arc<dyn KeyringStore>,
+    keyring_backend_kind: AuthKeyringBackendKind,
+) -> Arc<dyn AuthStorageBackend> {
+    let commit_home = codex_home.clone();
+    let storage =
+        create_raw_auth_storage_with_store(codex_home, mode, keyring_store, keyring_backend_kind);
     storage_commit::wrap(
         storage_telemetry::observe(storage, mode, keyring_backend_kind),
         commit_home,

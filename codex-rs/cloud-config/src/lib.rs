@@ -18,6 +18,7 @@ pub use bundle_loader::ConfigServerLoginMethod;
 pub use bundle_loader::chatgpt_config_bundle_loader;
 pub use bundle_loader::chatgpt_config_bundle_loader_for_storage;
 pub use bundle_loader::chatgpt_config_bundle_loader_for_storage_without_cache;
+pub use bundle_loader::cloud_config_bundle_loader_for_chatgpt_account;
 pub use bundle_loader::config_server_device_code_message;
 pub use bundle_loader::config_server_sign_in_message;
 pub use bundle_loader::ensure_config_server_login;

@@ -656,6 +656,7 @@ async fn decisions_preserves_platform_wif_credentials() -> anyhow::Result<()> {
                 auth_credentials_store_mode: AuthCredentialsStoreMode::File,
                 keyring_backend_kind: Default::default(),
                 forced_login_method: None,
+                chatgpt_account_selection: codex_config::types::ChatgptAccountSelection::Sticky,
                 chatgpt_base_url: None,
                 forced_chatgpt_workspace_id: None,
                 managed_auth_policy: Default::default(),

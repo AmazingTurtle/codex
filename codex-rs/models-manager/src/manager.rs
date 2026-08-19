@@ -17,6 +17,7 @@ use chrono::DateTime;
 use chrono::Utc;
 use codex_http_client::HttpClientFactory;
 use codex_login::AuthManager;
+use codex_login::CodexAuth;
 use codex_protocol::auth::AuthMode;
 use codex_protocol::config_types::CollaborationModeMask;
 use codex_protocol::error::CodexErrorDetails;
@@ -110,6 +111,17 @@ pub trait ModelsEndpointClient: fmt::Debug + Send + Sync {
         client_version: &'a str,
         http_client_factory: HttpClientFactory,
     ) -> ModelsEndpointFuture<'a, CoreResult<ModelsEndpointResponse>>;
+
+    /// Fetches the remote catalog using explicit account authentication.
+    fn list_models_for_auth<'a>(
+        &'a self,
+        auth: CodexAuth,
+        client_version: &'a str,
+        http_client_factory: HttpClientFactory,
+    ) -> ModelsEndpointFuture<'a, CoreResult<ModelsEndpointResponse>> {
+        let _ = auth;
+        self.list_models(client_version, http_client_factory)
+    }
 }
 
 /// Catalog and validation metadata captured using the credentials for one request.
@@ -235,6 +247,19 @@ pub trait ModelsManager: fmt::Debug + Send + Sync {
         )
     }
 
+    /// Lists the backend-authoritative catalog visible to one persisted ChatGPT account.
+    fn list_models_for_account<'a>(
+        &'a self,
+        _account_id: &'a str,
+        http_client_factory: HttpClientFactory,
+    ) -> ModelsManagerFuture<'a, CoreResult<Vec<ModelPreset>>> {
+        Box::pin(async move {
+            Ok(self
+                .list_models(RefreshStrategy::Online, http_client_factory)
+                .await)
+        })
+    }
+
     /// Project model metadata from the source-aware read, using its refresh and fallback policy.
     fn raw_model_catalog(
         &self,
@@ -283,17 +308,10 @@ pub trait ModelsManager: fmt::Debug + Send + Sync {
 
     /// Build picker-ready presets from the active catalog snapshot.
     fn build_available_models(&self, mut remote_models: Vec<ModelInfo>) -> Vec<ModelPreset> {
-        remote_models.sort_by_key(|model| model.priority);
-
-        let mut presets: Vec<ModelPreset> = remote_models.into_iter().map(Into::into).collect();
         let uses_codex_backend = self
             .auth_manager()
             .is_some_and(AuthManager::current_auth_uses_codex_backend);
-        presets = ModelPreset::filter_by_auth(presets, uses_codex_backend);
-
-        ModelPreset::mark_default_by_picker_visibility(&mut presets);
-
-        presets
+        build_available_models_for_auth(&mut remote_models, uses_codex_backend)
     }
 
     /// List collaboration mode presets.
@@ -686,6 +704,36 @@ impl ModelsManager for OpenAiModelsManager {
         self.settings.set_api_key_model_discovery_enabled(enabled);
     }
 
+    fn list_models_for_account<'a>(
+        &'a self,
+        account_id: &'a str,
+        http_client_factory: HttpClientFactory,
+    ) -> ModelsManagerFuture<'a, CoreResult<Vec<ModelPreset>>> {
+        Box::pin(async move {
+            let auth_manager = self.auth_manager.as_ref().ok_or_else(|| {
+                std::io::Error::other("account-specific model discovery requires authentication")
+            })?;
+            let auth = auth_manager
+                .auth_for_chatgpt_account(account_id)
+                .await?
+                .ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        format!("ChatGPT account `{account_id}` was not found"),
+                    )
+                })?;
+            let client_version = crate::client_version_to_whole();
+            let ModelsEndpointResponse { mut models, .. } = self
+                .endpoint_client
+                .list_models_for_auth(auth, &client_version, http_client_factory)
+                .await?;
+            Ok(build_available_models_for_auth(
+                &mut models,
+                /*uses_codex_backend*/ true,
+            ))
+        })
+    }
+
     fn refresh_after_auth_change(
         &self,
         http_client_factory: HttpClientFactory,
@@ -775,6 +823,17 @@ impl ModelsManager for OpenAiModelsManager {
             http_client_factory,
         ))
     }
+}
+
+fn build_available_models_for_auth(
+    remote_models: &mut Vec<ModelInfo>,
+    uses_codex_backend: bool,
+) -> Vec<ModelPreset> {
+    remote_models.sort_by_key(|model| model.priority);
+    let mut presets: Vec<ModelPreset> = remote_models.drain(..).map(Into::into).collect();
+    presets = ModelPreset::filter_by_auth(presets, uses_codex_backend);
+    ModelPreset::mark_default_by_picker_visibility(&mut presets);
+    presets
 }
 
 impl OpenAiModelsManager {

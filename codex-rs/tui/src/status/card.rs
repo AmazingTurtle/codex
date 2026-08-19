@@ -1,3 +1,6 @@
+use crate::history_cell::CompositeHistoryCell;
+use crate::history_cell::HistoryCell;
+use crate::history_cell::plain_lines;
 use crate::legacy_core::config::Config;
 use crate::line_truncation::line_width;
 use crate::session_state::ConfirmedPermissions;
@@ -25,8 +28,11 @@ use ratatui::prelude::*;
 use ratatui::style::Stylize;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::account::StatusAccountDisplay;
+use super::account_limits::StatusAccountLimits;
+use super::command::StatusCommandHistoryCell;
 use super::format::FieldFormatter;
 use super::format::ReportRow;
 use super::format::StatusField;
@@ -36,6 +42,7 @@ use super::helpers::compose_account_display;
 use super::helpers::compose_model_display;
 use super::helpers::format_directory_display;
 use super::helpers::format_tokens_compact;
+use super::rate_limit_rows::collect_rate_limit_labels;
 use super::rate_limits::RateLimitSnapshotDisplay;
 use super::rate_limits::StatusRateLimitData;
 use super::rate_limits::StatusRateLimitRow;
@@ -136,6 +143,43 @@ impl StatusReport {
     ) {
         self.thread_usage.set_estimate(estimate, plan);
     }
+
+    pub(crate) fn start_account_limits_refresh(&self) {
+        self.account_limits.start_refresh();
+    }
+
+    pub(crate) fn finish_account_limits_refresh(
+        &self,
+        response: codex_app_server_protocol::AccountRateLimitsReadManyResponse,
+        captured_at: DateTime<Local>,
+        clock_format: crate::clock_format::ClockFormat,
+    ) {
+        self.account_limits
+            .finish_refresh(response, captured_at, clock_format);
+    }
+
+    pub(crate) fn fail_account_limits_refresh(&self, error: String) {
+        self.account_limits.fail_refresh(error);
+    }
+
+    pub(crate) fn update_account_limits_refresh(
+        &self,
+        response: codex_app_server_protocol::AccountRateLimitsReadManyResponse,
+        pending_accounts: usize,
+        captured_at: DateTime<Local>,
+        clock_format: crate::clock_format::ClockFormat,
+    ) {
+        if pending_accounts == 0 {
+            self.finish_account_limits_refresh(response, captured_at, clock_format);
+        } else {
+            self.account_limits.update_refresh(
+                response,
+                pending_accounts,
+                captured_at,
+                clock_format,
+            );
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -156,6 +200,7 @@ pub(crate) struct StatusReport {
     token_usage: StatusTokenUsageData,
     rate_limit_state: RwLock<StatusRateLimitState>,
     thread_usage: StatusThreadUsage,
+    account_limits: StatusAccountLimits,
 }
 
 #[cfg(test)]
@@ -240,6 +285,74 @@ pub(crate) fn new_status_output_with_rate_limits(
         reasoning_effort_override,
         "<none>".to_string(),
         refreshing_rate_limits,
+    )
+}
+
+#[derive(Debug)]
+struct StatusReportHistoryCell(Arc<StatusReport>);
+
+impl HistoryCell for StatusReportHistoryCell {
+    fn display_lines(&self, width: u16) -> Vec<Line<'static>> {
+        self.0.display_lines(width)
+    }
+
+    fn raw_lines(&self) -> Vec<Line<'static>> {
+        plain_lines(self.display_lines(u16::MAX))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn new_status_output_with_rate_limits_handle(
+    config: &Config,
+    model_id: String,
+    confirmed_permissions: Option<&ConfirmedPermissions>,
+    requires_openai_auth: bool,
+    model_provider_id: Option<&str>,
+    remote_connection: Option<&RemoteConnectionStatus>,
+    account_display: Option<&StatusAccountDisplay>,
+    token_info: Option<&TokenUsageInfo>,
+    total_usage: &TokenUsage,
+    session_id: &Option<ThreadId>,
+    thread_name: Option<String>,
+    forked_from: Option<ThreadId>,
+    rate_limits: &[RateLimitSnapshotDisplay],
+    quota_plan: Option<PlanType>,
+    now: DateTime<Local>,
+    model_name: &str,
+    collaboration_mode: Option<&str>,
+    reasoning_effort_override: Option<Option<ReasoningEffort>>,
+    agents_summary: String,
+    refreshing_rate_limits: bool,
+) -> (CompositeHistoryCell, Arc<StatusReport>) {
+    let report = Arc::new(StatusReport::new(
+        config,
+        model_id,
+        confirmed_permissions,
+        requires_openai_auth,
+        model_provider_id,
+        remote_connection,
+        account_display,
+        token_info,
+        total_usage,
+        session_id,
+        thread_name,
+        forked_from,
+        rate_limits,
+        quota_plan,
+        now,
+        model_name,
+        collaboration_mode,
+        reasoning_effort_override,
+        agents_summary,
+        refreshing_rate_limits,
+    ));
+    let command = StatusCommandHistoryCell(report.account_limits.clone());
+    (
+        CompositeHistoryCell::new(vec![
+            Box::new(command),
+            Box::new(StatusReportHistoryCell(Arc::clone(&report))),
+        ]),
+        report,
     )
 }
 
@@ -361,6 +474,7 @@ impl StatusReport {
             refreshing_rate_limits,
         };
         rate_limit_state.update_quota_plan(quota_plan);
+        let account_limits = StatusAccountLimits::new();
         let thread_usage = StatusThreadUsage::default();
 
         Self {
@@ -380,6 +494,7 @@ impl StatusReport {
             agents_summary,
             rate_limit_state: RwLock::new(rate_limit_state),
             thread_usage,
+            account_limits,
         }
     }
 
@@ -574,25 +689,7 @@ impl StatusReport {
         seen: &mut BTreeSet<String>,
         labels: &mut Vec<String>,
     ) {
-        match &state.rate_limits {
-            StatusRateLimitData::Available(rows) => {
-                if rows.is_empty() {
-                    push_label(labels, seen, "Limits");
-                } else {
-                    for row in rows {
-                        push_label(labels, seen, row.label.as_str());
-                    }
-                }
-            }
-            StatusRateLimitData::Stale(rows) => {
-                for row in rows {
-                    push_label(labels, seen, row.label.as_str());
-                }
-                push_label(labels, seen, "Warning");
-            }
-            StatusRateLimitData::Unavailable => push_label(labels, seen, "Limits"),
-            StatusRateLimitData::Missing => push_label(labels, seen, "Limits"),
-        }
+        collect_rate_limit_labels(&state.rate_limits, seen, labels);
     }
 }
 
@@ -794,7 +891,12 @@ impl StatusReport {
         if self.token_usage.context_window.is_some() {
             push_label(&mut labels, &mut seen, "Context window");
         }
-        self.collect_rate_limit_labels(&rate_limit_state, &mut seen, &mut labels);
+        let account_limits_enabled = self.account_limits.is_enabled();
+        if account_limits_enabled {
+            self.account_limits.collect_labels(&mut seen, &mut labels);
+        } else {
+            self.collect_rate_limit_labels(&rate_limit_state, &mut seen, &mut labels);
+        }
         self.thread_usage.push_labels(&mut labels, &mut seen);
 
         // The panel supplies its own gutter and limits long labels to leave room for values.
@@ -900,7 +1002,14 @@ impl StatusReport {
             overview.push(formatter.row_with_value("Context window", spans, value));
         }
 
-        overview.extend(self.rate_limit_rows(&rate_limit_state, available_width, &formatter));
+        if account_limits_enabled {
+            overview.push(ReportRow {
+                field: None,
+                lines: self.account_limits.lines(available_width, &formatter),
+            });
+        } else {
+            overview.extend(self.rate_limit_rows(&rate_limit_state, available_width, &formatter));
+        }
         let thread_usage_rows = self.thread_usage.rows(&formatter, value_width);
         if !thread_usage_rows.is_empty() {
             overview.push(ReportRow::spacer());

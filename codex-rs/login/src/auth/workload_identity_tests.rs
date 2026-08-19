@@ -770,6 +770,7 @@ async fn resolved_product_obeys_login_and_workspace_restrictions() {
                 auth_credentials_store_mode: AuthCredentialsStoreMode::Ephemeral,
                 keyring_backend_kind: Default::default(),
                 forced_login_method: Some(login_method),
+                chatgpt_account_selection: codex_config::types::ChatgptAccountSelection::Sticky,
                 chatgpt_base_url: None,
                 forced_chatgpt_workspace_id: workspace.map(|id| vec![id.to_string()]),
                 managed_auth_policy: Default::default(),

@@ -389,6 +389,7 @@ impl ConnectionPool {
                 agent_identity_policy: self.config.agent_identity_policy,
                 session_source: self.config.session_source.clone(),
                 agent_identity_session_fallback: AgentIdentitySessionFallback::default(),
+                chatgpt_account_id: None,
             }),
             Some(&self.config.workspace_routing),
             self.config.http_client_factory.clone(),

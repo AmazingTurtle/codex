@@ -394,6 +394,9 @@ impl App {
             chat_widget.event_sender(),
         );
         chat_widget.inherit_view_transition_key_guard(previous);
+        if replacing {
+            chat_widget.inherit_status_refresh_sequence(previous);
+        }
         chat_widget.fork_in_progress = previous.fork_in_progress;
         // Transfer the last-written terminal title to the replacement widget
         // so it knows what OSC title is currently displayed. Without this, the

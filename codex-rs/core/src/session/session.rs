@@ -14,6 +14,7 @@ use crate::agent::host::AgentTurnOutcomeReporter;
 use crate::agent::host::InheritedSessionId;
 use crate::agents_md_manager::AgentsMdManager;
 use crate::agents_md_manager::SessionInstructions;
+use crate::chatgpt_account_selection::compatible_chatgpt_account_ids;
 use crate::config::ConstraintError;
 use crate::environment_selection::ThreadEnvironments;
 use crate::environment_selection::TurnEnvironmentSnapshot;
@@ -31,6 +32,7 @@ use crate::thread_manager::RequiredResumeSessionId;
 use crate::turn_metadata::ExecutionMetadata;
 use codex_analytics::ThreadProductUpdate;
 use codex_attachment_store::AttachmentStore;
+use codex_config::types::ChatgptAccountSelection;
 use codex_extension_api::ExtensionDataInit;
 use codex_http_client::ClientRouteClass;
 use codex_http_client::RouteAwareClientPool;
@@ -933,6 +935,42 @@ impl Session {
             Some(BaseInstructionsProvenance::Model {
                 model: model_info.slug.clone(),
             })
+        };
+        let provider_info = session_configuration.provider.info();
+        let uses_first_party_chatgpt_auth =
+            provider_info.is_openai() && provider_info.requires_openai_auth;
+        let chatgpt_account_binding = if uses_first_party_chatgpt_auth {
+            if let Some(binding) = config.session_chatgpt_account_binding() {
+                Some(binding)
+            } else if config.chatgpt_account_selection == ChatgptAccountSelection::RoundRobin
+                && auth_manager.has_multiple_chatgpt_accounts()
+            {
+                let session_model = session_configuration
+                    .step_settings
+                    .collaboration_mode
+                    .model();
+                let eligible_account_ids = compatible_chatgpt_account_ids(
+                    &auth_manager,
+                    &models_manager,
+                    session_model,
+                    config.http_client_factory(),
+                )
+                .await?;
+                Some(
+                    auth_manager
+                        .select_compatible_chatgpt_account_for_session(&eligible_account_ids)
+                        .await?
+                        .ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "no eligible ChatGPT account supports model `{session_model}`"
+                            )
+                        })?,
+                )
+            } else {
+                auth_manager.select_chatgpt_account_for_session().await?
+            }
+        } else {
+            None
         };
         let forked_from_id = session_configuration
             .forked_from_thread_id
@@ -2082,6 +2120,8 @@ impl Session {
                     .is_some(),
             )
             .with_budget_policy(budget_policy.clone())
+            .with_models_manager(Arc::clone(&models_manager))
+            .with_chatgpt_account_binding(chatgpt_account_binding)
             .with_executed_tool_calls(executed_tool_calls.clone())
             .with_restored_history(matches!(
                 &initial_history,

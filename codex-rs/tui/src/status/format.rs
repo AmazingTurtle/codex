@@ -56,6 +56,12 @@ pub(crate) struct FieldFormatter {
 }
 
 impl FieldFormatter {
+    pub(crate) const INDENT: &'static str = "  ";
+
+    pub(crate) fn line(&self, label: &str, value_spans: Vec<Span<'static>>) -> Line<'static> {
+        Line::from(self.full_spans(label, value_spans))
+    }
+
     pub(crate) fn from_labels<S>(
         labels: impl IntoIterator<Item = S>,
         max_label_width: usize,

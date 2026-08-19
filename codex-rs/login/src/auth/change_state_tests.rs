@@ -196,6 +196,7 @@ async fn auth_reload_and_refresh_read_failure_preserves_network_permit() {
         personal_access_token: None,
         bedrock_api_key: None,
         bedrock_access_keys: None,
+        accounts: Vec::new(),
     };
     storage.save(&stored).unwrap();
     let controller = NetworkPolicyController::default();

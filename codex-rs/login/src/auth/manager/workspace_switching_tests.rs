@@ -49,6 +49,7 @@ async fn session(server: &MockServer) -> anyhow::Result<(TempDir, AuthManager, A
         personal_access_token: None,
         bedrock_api_key: None,
         bedrock_access_keys: None,
+        accounts: Vec::new(),
     };
     create_auth_storage(
         home.path().to_path_buf(),
@@ -91,6 +92,7 @@ async fn workspace_switch_preserves_login_and_survives_reload() -> anyhow::Resul
     let before = *manager.auth_change_state_receiver().borrow();
     manager.switch_workspace("login-1", "business").await?;
     enforce_login_restrictions(&AuthConfig {
+        chatgpt_account_selection: codex_config::types::ChatgptAccountSelection::Sticky,
         codex_home: home.path().to_path_buf(),
         auth_credentials_store_mode: AuthCredentialsStoreMode::File,
         keyring_backend_kind: AuthKeyringBackendKind::default(),
