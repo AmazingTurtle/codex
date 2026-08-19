@@ -14,5 +14,7 @@ pub(crate) use output_line::command_output_line;
 pub(crate) use output_line::plain_output_text;
 pub(crate) use render::OutputLinesParams;
 pub(crate) use render::TOOL_CALL_MAX_LINES;
+#[cfg(test)]
 pub(crate) use render::new_active_exec_command;
+pub(crate) use render::new_active_exec_command_with_display;
 pub(crate) use render::output_lines;

@@ -10,6 +10,7 @@ use crate::types::NotificationMethod;
 use crate::types::Notifications;
 use crate::types::ResumeCwdMode;
 use crate::types::SessionPickerViewMode;
+use crate::types::ToolCallDisplay;
 use crate::types::Tui;
 use crate::types::TuiNotificationSettings;
 use crate::types::TuiPetAnchor;
@@ -239,5 +240,37 @@ fn test_tui_notification_condition_rejects_unknown_value() {
             && err.contains("unfocused")
             && err.contains("always"),
         "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn tui_tool_call_display_defaults_to_individual() {
+    let parsed: ConfigToml = toml::from_str("[tui]").expect("deserialize empty [tui] table");
+
+    assert_eq!(
+        parsed
+            .tui
+            .expect("config should include tui section")
+            .tool_call_display,
+        ToolCallDisplay::Individual
+    );
+}
+
+#[test]
+fn tui_tool_call_display_accepts_legacy_code_mode_alias() {
+    let parsed: ConfigToml = toml::from_str(
+        r#"
+        [tui]
+        code_mode_tool_call_display = "summary"
+        "#,
+    )
+    .expect("deserialize legacy code_mode_tool_call_display=summary");
+
+    assert_eq!(
+        parsed
+            .tui
+            .expect("config should include tui section")
+            .tool_call_display,
+        ToolCallDisplay::Summary
     );
 }
