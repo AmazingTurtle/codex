@@ -56,7 +56,7 @@ invalid = ["#,
 
     let user_layer = layers
         .get_active_user_layer()
-        .expect("expected a user layer even when CODEX_HOME/config.toml is ignored");
+        .expect("expected a user layer even when BETTER_CODEX_HOME/config.toml is ignored");
     assert_eq!(
         user_layer.config,
         TomlValue::Table(toml::map::Map::new()),

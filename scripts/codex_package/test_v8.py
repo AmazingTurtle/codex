@@ -22,6 +22,11 @@ class FetchCodexV8ArtifactsTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
 
+    @staticmethod
+    def binding_bytes(spec: TargetSpec, inline_size: int | None = None) -> bytes:
+        size = (0 if spec.is_windows else 64) if inline_size is None else inline_size
+        return f"pub const v8__TYPED_ARRAY_MAX_SIZE_IN_HEAP: usize = {size};\n".encode()
+
     @contextmanager
     def release(
         self,
@@ -31,6 +36,7 @@ class FetchCodexV8ArtifactsTest(unittest.TestCase):
         trusted_digest: str | None = None,
         trusted_name: str | None = None,
         create_pins: bool = True,
+        inline_size: int | None = None,
     ) -> Iterator[tuple[TargetSpec, MagicMock, str]]:
         spec = TARGET_SPECS[target]
         profile = v8.V8_ARTIFACT_PROFILE
@@ -42,7 +48,7 @@ class FetchCodexV8ArtifactsTest(unittest.TestCase):
         binding_name = f"src_binding_{profile}_{target}.rs"
         manifest_name = f"rusty_v8_{profile}_{target}.sha256"
         archive = b"trusted V8 archive"
-        binding = b"trusted V8 binding"
+        binding = self.binding_bytes(spec, inline_size)
         manifest = (
             line_ending.join(
                 (
@@ -88,9 +94,47 @@ class FetchCodexV8ArtifactsTest(unittest.TestCase):
             )
 
             self.assertEqual(artifacts.archive.read_bytes(), b"trusted V8 archive")
-            self.assertEqual(artifacts.binding.read_bytes(), b"trusted V8 binding")
+            self.assertEqual(artifacts.binding.read_bytes(), self.binding_bytes(spec))
             self.assertEqual(download.call_args_list[0].args[1].name, manifest_name)
             self.assertEqual(download.call_count, 3)
+
+    def test_repairs_published_unix_threshold_without_changing_verified_inputs(
+        self,
+    ) -> None:
+        with self.release("x86_64-unknown-linux-gnu", inline_size=0) as (
+            spec,
+            download,
+            _,
+        ):
+            artifacts = v8.fetch_codex_v8_artifacts(
+                spec, version=self.version, cache_root=self.root / "cache"
+            )
+            published = download.call_args_list[-1].args[1]
+            self.assertNotEqual(artifacts.binding, published)
+            self.assertEqual(published.read_bytes(), self.binding_bytes(spec, 0))
+            self.assertEqual(
+                artifacts.binding.read_bytes(), self.binding_bytes(spec, 64)
+            )
+            artifacts.binding.write_bytes(b"damaged derived binding")
+            download.reset_mock()
+            repaired = v8.fetch_codex_v8_artifacts(
+                spec, version=self.version, cache_root=self.root / "cache"
+            )
+            download.assert_not_called()
+            self.assertEqual(repaired, artifacts)
+            self.assertEqual(published.read_bytes(), self.binding_bytes(spec, 0))
+            self.assertEqual(
+                repaired.binding.read_bytes(), self.binding_bytes(spec, 64)
+            )
+
+    def test_rejects_unexpected_unix_threshold(self) -> None:
+        with self.release("x86_64-unknown-linux-gnu", inline_size=128) as (spec, _, _):
+            with self.assertRaisesRegex(
+                RuntimeError, "Unexpected TypedArray threshold"
+            ):
+                v8.fetch_codex_v8_artifacts(
+                    spec, version=self.version, cache_root=self.root / "cache"
+                )
 
     def test_authenticates_windows_manifest_with_crlf(self) -> None:
         with self.release("x86_64-pc-windows-msvc", line_ending=b"\r\n") as (
@@ -103,7 +147,7 @@ class FetchCodexV8ArtifactsTest(unittest.TestCase):
             )
 
             self.assertEqual(artifacts.archive.read_bytes(), b"trusted V8 archive")
-            self.assertEqual(artifacts.binding.read_bytes(), b"trusted V8 binding")
+            self.assertEqual(artifacts.binding.read_bytes(), self.binding_bytes(spec))
             self.assertEqual(download.call_count, 3)
 
     def test_rejects_tampered_manifest_before_downloading_artifacts(self) -> None:
@@ -198,7 +242,7 @@ class FetchCodexV8ArtifactsTest(unittest.TestCase):
             self.assertEqual(repaired, artifacts)
             self.assertEqual(
                 (repaired.archive.read_bytes(), repaired.binding.read_bytes()),
-                (b"trusted V8 archive", b"trusted V8 binding"),
+                (b"trusted V8 archive", self.binding_bytes(spec)),
             )
             self.assertEqual(
                 [call.args[1] for call in download.call_args_list],
@@ -227,7 +271,7 @@ class FetchCodexV8ArtifactsTest(unittest.TestCase):
             )
             self.assertFalse((artifacts.archive.parent / name).exists())
             self.assertEqual(artifacts.archive.read_bytes(), b"trusted V8 archive")
-            self.assertEqual(artifacts.binding.read_bytes(), b"trusted V8 binding")
+            self.assertEqual(artifacts.binding.read_bytes(), self.binding_bytes(spec))
 
     @unittest.skipIf(sys.platform == "win32", "requires unprivileged symlinks")
     def test_symlink_manifest_is_replaced_without_writing_through_link(self) -> None:
@@ -282,7 +326,7 @@ class FetchCodexV8ArtifactsTest(unittest.TestCase):
                 )
             self.assertEqual(manifest.read_bytes(), b"stale manifest")
             self.assertEqual(artifacts.archive.read_bytes(), b"trusted V8 archive")
-            self.assertEqual(artifacts.binding.read_bytes(), b"trusted V8 binding")
+            self.assertEqual(artifacts.binding.read_bytes(), self.binding_bytes(spec))
             self.assertFalse(list(manifest.parent.glob("*.tmp")))
 
     def test_source_and_paired_overrides_do_not_touch_cache(self) -> None:

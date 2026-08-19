@@ -64,7 +64,7 @@ fn startup_finishes_when_launcher_restores_blocking_input() -> Result<()> {
         return Err(std::io::Error::last_os_error().into());
     }
     terminal.write_input(b"\x1b[1;1R")?;
-    while !terminal.screen_contains("OpenAI Codex") {
+    while !terminal.screen_contains("Better Codex") {
         terminal.ensure_running()?;
         ensure!(Instant::now() < deadline, "startup hung on blocking input");
         terminal.read_output(Duration::from_millis(/*millis*/ 50))?;
@@ -307,7 +307,7 @@ fn default_owned_screen_entry_paints_before_sync_ends_and_exit_clears_inline_dra
     first_frame.process(&terminal.output[..end]);
     let first_contents = first_frame.screen().contents();
     ensure!(
-        first_contents.contains("OpenAI Codex")
+        first_contents.contains("Better Codex")
             && first_contents.contains("Ask Codex to do anything"),
         "owned-screen synchronization ended before its first complete loading frame:\n{first_contents}"
     );
@@ -531,7 +531,7 @@ impl PtyCodex {
             .env_remove(codex_protocol::shell_environment::OPENAI_FEDERATION_RULE_ID_ENV_VAR)
             .env_remove(codex_protocol::shell_environment::OPENAI_IDENTITY_TOKEN_FILE_ENV_VAR)
             .env("OPENAI_API_KEY", "focus-palette-test")
-            .env("CODEX_HOME", codex_home.path())
+            .env("BETTER_CODEX_HOME", codex_home.path())
             .stdin(stdin)
             .stdout(stdout)
             .stderr(slave.try_clone()?)
@@ -560,7 +560,7 @@ impl PtyCodex {
             self.read_output(Duration::from_millis(/*millis*/ 50))?;
             self.answer_startup_queries()?;
 
-            if self.palette_answered && self.screen_contains("OpenAI Codex") {
+            if self.palette_answered && self.screen_contains(codex_product_info::DISPLAY_NAME) {
                 return Ok(());
             }
 

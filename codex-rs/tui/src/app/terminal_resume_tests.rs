@@ -16,7 +16,10 @@ fn launch(token: String, path: &Path) -> Option<Launch> {
 #[test]
 fn restore_requires_the_default_codex_home() -> std::io::Result<()> {
     let home = tempfile::tempdir()?;
-    assert!(uses_default_home(&home.path().join(".codex"), home.path()));
+    assert!(uses_default_home(
+        &home.path().join(codex_product_info::HOME_DIR_NAME),
+        home.path()
+    ));
     assert!(!uses_default_home(&home.path().join("other"), home.path()));
     Ok(())
 }

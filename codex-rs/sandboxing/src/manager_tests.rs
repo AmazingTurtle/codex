@@ -928,7 +928,7 @@ fn borrowed_proxy_prepares_matching_child_and_sandbox_routes() -> anyhow::Result
     let home = TempDir::new()?;
     let status = std::process::Command::new(std::env::current_exe()?)
         .args(["--ignored", "borrowed_proxy_child"])
-        .env("CODEX_HOME", home.path())
+        .env("BETTER_CODEX_HOME", home.path())
         .status()?;
     assert!(status.success() && home.path().join("proxy").is_dir());
     Ok(())

@@ -2,7 +2,7 @@
 source: cli/tests/doctor_enterprise_network.rs
 expression: stdout
 ---
-Codex Doctor v0.0.0
+Better Codex Doctor v0.0.0
 
 Notes
    [XX] config       config could not be loaded - Fix the reported config error, then rerun codex doctor.

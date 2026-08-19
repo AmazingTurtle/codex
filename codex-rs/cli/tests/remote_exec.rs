@@ -224,7 +224,7 @@ fn remote_exec_rejects_invalid_or_unrelated_overrides_before_connecting() -> Res
         ),
     ] {
         let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
-            .env("CODEX_HOME", home.path())
+            .env("BETTER_CODEX_HOME", home.path())
             .args([
                 "exec",
                 "--remote",

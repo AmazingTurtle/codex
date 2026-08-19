@@ -123,7 +123,7 @@ remote_plugin = true
     );
     let output = Command::new(cargo_bin("codex")?)
         .current_dir(home.path())
-        .env("CODEX_HOME", home.path())
+        .env("BETTER_CODEX_HOME", home.path())
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
         // Use the synthetic ChatGPT session even on a workload-identity devbox.

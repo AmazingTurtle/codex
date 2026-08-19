@@ -98,7 +98,41 @@ def fetch_codex_v8_artifacts(
             f"{release_url}/{artifact.name}?{query}",
         )
 
-    return RustyV8ArtifactPair(archive=archive, binding=binding)
+    return RustyV8ArtifactPair(
+        archive=archive,
+        binding=matching_binding_for_archive(spec, version, binding),
+    )
+
+
+def matching_binding_for_archive(spec: TargetSpec, version: str, binding: Path) -> Path:
+    # The pinned 152.2.0 Unix archives use V8's 64-byte inline TypedArray policy,
+    # but their published GN bindings declare zero. Keep authenticated inputs
+    # immutable and derive the one constant required by the native ABI.
+    if version != "152.2.0" or spec.is_windows:
+        return binding
+    contents = binding.read_bytes()
+    old = b"pub const v8__TYPED_ARRAY_MAX_SIZE_IN_HEAP: usize = 0;"
+    new = b"pub const v8__TYPED_ARRAY_MAX_SIZE_IN_HEAP: usize = 64;"
+    if contents.count(new) == 1 and old not in contents:
+        return binding
+    if contents.count(old) != 1:
+        raise RuntimeError("Unexpected TypedArray threshold in pinned V8 Unix bindings")
+    corrected = contents.replace(old, new, 1)
+    checksum = hashlib.sha256(corrected).hexdigest()
+    derived = binding.with_name(f"{binding.stem}.inline-64-{checksum[:16]}.rs")
+    if not has_checksum(derived, checksum):
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=binding.parent, delete=False
+            ) as output:
+                temporary = Path(output.name)
+                output.write(corrected)
+            temporary.replace(derived)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+    return derived
 
 
 def resolved_v8_crate_version() -> str:

@@ -249,7 +249,7 @@ async fn auto_store_remains_pinned_across_session_recovery() -> anyhow::Result<(
             "--ignored",
             "--nocapture",
         ])
-        .env("CODEX_HOME", codex_home.path())
+        .env("BETTER_CODEX_HOME", codex_home.path())
         .env(CHILD_SERVER_URL_ENV, &base_url)
         .status()
         .await?;
@@ -380,7 +380,7 @@ async fn disabled_oauth_store_bypasses_local_credentials() -> anyhow::Result<()>
                 "--nocapture",
             ])
             .env(CHILD, "1")
-            .env("CODEX_HOME", home.path())
+            .env("BETTER_CODEX_HOME", home.path())
             .status()
             .await?;
         assert!(
@@ -395,7 +395,8 @@ async fn disabled_oauth_store_bypasses_local_credentials() -> anyhow::Result<()>
     keyring::set_default_credential_builder(Box::new(TestCredentialBuilder {
         state: Arc::clone(&state),
     }));
-    let home = std::path::PathBuf::from(std::env::var_os("CODEX_HOME").context("isolated home")?);
+    let home =
+        std::path::PathBuf::from(std::env::var_os("BETTER_CODEX_HOME").context("isolated home")?);
     let url = "https://example.invalid/mcp";
     let backend = AuthKeyringBackendKind::Direct;
 

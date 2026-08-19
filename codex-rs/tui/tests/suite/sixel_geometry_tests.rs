@@ -142,6 +142,23 @@ fn paste_into_preview(terminal: &mut PtyCodex) -> Result<()> {
             .screen_contents()
             .lines()
             .filter(|line| line.contains("palette-draft") || line.contains("PNG ·"))
+            .map(|line| {
+                let actual = format!(
+                    "  >_ {} (v{})",
+                    codex_product_info::DISPLAY_NAME,
+                    codex_product_info::VERSION
+                );
+                if let Some(rest) = line.strip_prefix(&actual)
+                    && let Some((_, right)) = rest.split_once('│')
+                {
+                    format!("{:<79}│{right}", "  >_ Better Codex (v<VERSION>)")
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .iter()
+            .map(String::as_str)
             .map(str::trim_end)
             .collect::<Vec<_>>()
             .join("\n")

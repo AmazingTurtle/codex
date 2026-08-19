@@ -161,6 +161,13 @@ bindings use that same threshold; never pair a native 64-byte threshold with
 GN's size-zero binding constant. These are fixed platform choices, not additional
 developer build switches.
 
+The pinned `152.2.0` Unix release assets still contain that size-zero binding
+constant. The Cargo package helper authenticates the original pair, then derives
+a binding with the Unix threshold set to 64 in a separate cache file. The archive
+and published binding remain unchanged. The native TypedArray regression verifies
+placement and reads at the threshold; explicit caller-supplied artifact pairs
+retain their own bindings.
+
 Private libc++ profiles set `@llvm//config:nostdincxx` and explicitly supply
 Chromium's pinned libc++ headers and archive. The Windows MSVC profile also
 sets `@llvm//config:nostdlibxx`. These settings are target-scoped: unrelated execution

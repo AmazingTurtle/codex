@@ -51,7 +51,7 @@ fn sandbox_available() -> Result<bool> {
     )?;
     let probe = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
         .args(["sandbox", "--", "/usr/bin/true"])
-        .env("CODEX_HOME", home.path())
+        .env("BETTER_CODEX_HOME", home.path())
         .output()?;
     let stderr = String::from_utf8_lossy(&probe.stderr);
     if !probe.status.success()
@@ -79,7 +79,7 @@ fn terminal_resume_credentials_stay_out_of_sandbox_children() -> Result<()> {
         "RESUME_ENV_CONTROL=loaded\nOSC7577_TOKEN=dotenv-pane-token-0123456789\n",
     )?;
     assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
-        .env("CODEX_HOME", home.path())
+        .env("BETTER_CODEX_HOME", home.path())
         .env("OSC7577_TOKEN", "test-pane-token-0123456789")
         .env("PROGRAM_RESUME_TOKEN", "legacy-pane-token-0123456789")
         .args([
@@ -99,7 +99,7 @@ fn spawn_launcher(home: &TempDir, stdin: Stdio, stdout: Stdio) -> Result<Child> 
     )?;
     Ok(Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
         .arg("--codex-run-as-sandbox-launcher")
-        .env("CODEX_HOME", home.path())
+        .env("BETTER_CODEX_HOME", home.path())
         .stdin(stdin)
         .stdout(stdout)
         .stderr(Stdio::inherit())
