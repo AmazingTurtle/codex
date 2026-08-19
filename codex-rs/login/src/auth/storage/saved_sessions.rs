@@ -103,6 +103,15 @@ fn login_user(auth: &AuthDotJson) -> Option<&str> {
     auth.tokens.as_ref()?.id_token.chatgpt_user_id.as_deref()
 }
 
+/// Stored logins belong to different ChatGPT users. Credentials that do not name
+/// their user are told apart by account.
+fn same_login(left: &AuthDotJson, right: &AuthDotJson) -> bool {
+    match (login_user(left), login_user(right)) {
+        (Some(left), Some(right)) => left == right,
+        _ => left.chatgpt_account_id() == right.chatgpt_account_id(),
+    }
+}
+
 /// Stable across workspace changes and refreshes. Legacy credentials without an
 /// OAuth login owner keep the identifier already returned by accountSession/list.
 pub(in crate::auth) fn credential_id(auth: &AuthDotJson) -> Option<&str> {
@@ -169,32 +178,41 @@ impl AuthDocument {
         Ok(())
     }
 
-    /// A fresh sign-in can replace either saved user's grant, but cannot evict a third user.
+    /// A fresh sign-in replaces that user's grant and becomes active. Other logins are kept.
     pub(in crate::auth) fn install(&mut self, auth: AuthDotJson) -> io::Result<()> {
-        let user = login_user(&auth).ok_or_else(missing_login)?;
-        if login_user(&self.active.auth) != Some(user) {
-            let other = self
-                .other_sessions
-                .iter_mut()
-                .find(|s| login_user(&s.auth) == Some(user))
-                .ok_or_else(|| {
-                    io::Error::other("Log out of one of your two accounts to add another")
-                })?;
-            std::mem::swap(&mut self.active, other);
+        if login_user(&auth).is_none() && auth.chatgpt_account_id().is_none() {
+            return Err(missing_login());
         }
-        self.active = SavedLogin::new(auth);
+        self.other_sessions
+            .retain(|login| !same_login(&login.auth, &auth));
+        let previous = std::mem::replace(&mut self.active, SavedLogin::new(auth));
+        if !same_login(&previous.auth, &self.active.auth) {
+            self.other_sessions.push(previous);
+        }
         self.active.mark_used();
         Ok(())
     }
 
-    pub(in crate::auth) fn can_add(&self) -> io::Result<()> {
-        if !self.other_sessions.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Log out of one of your two accounts to add another",
-            ));
-        }
-        Ok(())
+    /// Makes a stored account active and queues the previous one behind the others.
+    pub(in crate::auth) fn activate(&mut self, account_id: &str) -> bool {
+        let Some(index) = self
+            .other_sessions
+            .iter()
+            .position(|login| login.auth.has_account_id(account_id))
+        else {
+            return false;
+        };
+        let previous = self.promote(index);
+        self.other_sessions.push(previous);
+        true
+    }
+
+    /// Replaces the active login with an inactive one and returns the replaced login.
+    pub(in crate::auth) fn promote(&mut self, index: usize) -> SavedLogin {
+        let next = self.other_sessions.remove(index);
+        let previous = std::mem::replace(&mut self.active, next);
+        self.active.mark_used();
+        previous
     }
 
     pub(in crate::auth) fn add(
@@ -202,11 +220,11 @@ impl AuthDocument {
         auth: AuthDotJson,
         workspaces: Vec<SavedWorkspace>,
     ) -> io::Result<()> {
-        self.can_add()?;
         let mut new_login = SavedLogin::new(auth);
         let id = new_login.id().ok_or_else(missing_login)?;
-        if self.active.id() == Some(id)
-            || login_user(&self.active.auth) == login_user(&new_login.auth)
+        if self
+            .logins()
+            .any(|login| login.id() == Some(id) || same_login(&login.auth, &new_login.auth))
         {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -235,12 +253,15 @@ pub(in crate::auth) fn replace_grant(
     expected: &AuthDotJson,
     updated: &AuthDotJson,
 ) -> io::Result<()> {
-    let active = document
+    let login = document
         .as_mut()
-        .map(|doc| &mut doc.active)
-        .filter(|active| &active.auth == expected)
+        .and_then(|doc| {
+            std::iter::once(&mut doc.active)
+                .chain(&mut doc.other_sessions)
+                .find(|login| &login.auth == expected)
+        })
         .ok_or_else(|| io::Error::other("Credentials changed before refresh commit."))?;
-    active.auth = updated.clone();
+    login.auth = updated.clone();
     Ok(())
 }
 

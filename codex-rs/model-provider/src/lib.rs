@@ -53,6 +53,7 @@ pub use gateway_auth::GatewayAuthManager;
 pub use local_auth::LocalProviderAuth;
 pub use provider::ModelProvider;
 pub use provider::ModelProviderFuture;
+pub use provider::PinnedChatgptAccountUnavailable;
 pub use provider::ProviderAccountError;
 pub use provider::ProviderAccountResult;
 pub use provider::ProviderAccountState;

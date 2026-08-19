@@ -95,6 +95,7 @@ fn commits_respect_another_process_lock() -> anyhow::Result<()> {
         let home = PathBuf::from(home);
         let storage = CommittedStorage {
             saved_accounts: Default::default(),
+            account_id: None,
             inner: Arc::new(FileAuthStorage::new(home.clone())),
             home,
             mode: AuthCredentialsStoreMode::File,
@@ -160,6 +161,7 @@ fn keyring_logout_coordinates_with_refresh_through_chained_symlinks() -> anyhow:
         let home = PathBuf::from(home);
         let storage = CommittedStorage {
             saved_accounts: Default::default(),
+            account_id: None,
             inner: Arc::new(FileAuthStorage::new(home.clone())),
             home,
             mode: AuthCredentialsStoreMode::File,

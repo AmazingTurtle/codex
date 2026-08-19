@@ -18,6 +18,7 @@ pub(super) fn wrap(
         home,
         mode,
         saved_accounts: SavedAccountPolicy::default(),
+        account_id: None,
     })
 }
 
@@ -37,7 +38,8 @@ impl SavedAccountPolicy {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(enabled);
     }
 
-    pub(in crate::auth) fn clear(&self) {
+    /// Hides desktop account switching without letting the next write drop stored logins.
+    pub fn clear(&self) {
         *self
             .decision
             .write()
@@ -58,9 +60,50 @@ pub(in crate::auth) struct CommittedStorage {
     inner: Arc<dyn AuthStorageBackend>,
     home: PathBuf,
     mode: AuthCredentialsStoreMode,
+    /// Reads this stored account instead of the active one.
+    account_id: Option<String>,
 }
 
 impl CommittedStorage {
+    /// A view of one stored account. Its refreshes update that login wherever it is stored.
+    pub(in crate::auth) fn for_account(&self, account_id: &str) -> Arc<Self> {
+        Arc::new(Self {
+            account_id: Some(account_id.to_owned()),
+            ..self.clone()
+        })
+    }
+
+    /// Every stored login, including those in the fallback file of an unavailable keyring.
+    pub(in crate::auth) fn document(&self) -> std::io::Result<Option<AuthDocument>> {
+        self.inner.load_document().or_else(|error| {
+            if self.mode == AuthCredentialsStoreMode::Auto {
+                FileAuthStorage::new(self.home.clone()).load_document()
+            } else {
+                Err(error)
+            }
+        })
+    }
+
+    /// Edits the stored logins regardless of the desktop feature assignment.
+    /// Nothing is written when `edit` finds nothing to change and returns `None`.
+    pub(in crate::auth) fn edit_logins<T>(
+        &self,
+        edit: impl Fn(&mut Option<AuthDocument>) -> std::io::Result<Option<T>>,
+    ) -> std::io::Result<Option<T>> {
+        // Taking the locks creates files, so rule out a no-op first.
+        if edit(&mut self.document()?)?.is_none() {
+            return Ok(None);
+        }
+        let _commit = self.lock_for_write()?;
+        let _guard = self.lock()?;
+        let mut outcome = None;
+        self.inner.edit_document(&mut |document| {
+            outcome = edit(document)?;
+            Ok(())
+        })?;
+        Ok(outcome)
+    }
+
     pub(in crate::auth) fn lock(&self) -> std::io::Result<Option<File>> {
         if self.mode == AuthCredentialsStoreMode::Ephemeral {
             return Ok(None);
@@ -129,11 +172,17 @@ impl CommittedStorage {
     }
 
     pub(in crate::auth) fn load(&self) -> std::io::Result<Option<AuthDotJson>> {
-        self.inner.load_active(self.saved_accounts_enabled())
+        match &self.account_id {
+            Some(account_id) => Ok(find_account(self.document()?, account_id)),
+            None => self.inner.load_active(self.saved_accounts_enabled()),
+        }
     }
 
     pub(in crate::auth) fn load_account_grant(&self) -> std::io::Result<Option<AuthDotJson>> {
-        self.inner.load_account_grant()
+        match &self.account_id {
+            Some(account_id) => Ok(find_account(self.inner.load_document()?, account_id)),
+            None => self.inner.load_account_grant(),
+        }
     }
 
     pub(in crate::auth) fn sessions(&self) -> std::io::Result<Option<AuthDocument>> {
@@ -162,17 +211,41 @@ impl CommittedStorage {
 
     pub(in crate::auth) fn save(&self, auth: &AuthDotJson) -> std::io::Result<()> {
         let _guard = self.lock()?;
-        if auth.resolved_mode() != AuthMode::Chatgpt || !self.saved_accounts_enabled() {
+        if auth.resolved_mode() != AuthMode::Chatgpt
+            || self.mode == AuthCredentialsStoreMode::Ephemeral
+            || self.saved_accounts.decision() == Some(false)
+        {
             return self.inner.save(auth);
         }
-        match self.inner.load_document() {
-            Ok(Some(mut doc)) if !doc.other_sessions.is_empty() => {
-                doc.install(auth.clone())?;
-                self.inner.save_linked(&doc)
+        let mut fallback = None;
+        let mut document = match self.inner.load_document() {
+            Ok(document) => document,
+            Err(error) if storage_error::is_invalid_json(&error) => None,
+            Err(error) if self.saved_accounts_enabled() => return Err(error),
+            // The keyring failure may be transient. Only a second one makes the file current.
+            Err(_) if self.mode == AuthCredentialsStoreMode::Auto => {
+                match self.inner.load_document() {
+                    Ok(document) => document,
+                    Err(_) => fallback
+                        .insert(FileAuthStorage::new(self.home.clone()))
+                        .load_document()
+                        .unwrap_or_default(),
+                }
             }
-            Ok(_) => self.inner.save(auth),
-            Err(error) if storage_error::is_invalid_json(&error) => self.inner.save(auth),
-            Err(error) => Err(error),
+            // Retries the read and reports the failed save.
+            Err(_) => {
+                return self
+                    .inner
+                    .edit_document(&mut |document| install_login(document, auth));
+            }
+        };
+        install_login(&mut document, auth)?;
+        match document {
+            Some(document) if !document.other_sessions.is_empty() => match fallback {
+                Some(file) => file.save_linked(&document),
+                None => self.inner.save_linked(&document),
+            },
+            _ => self.inner.save(auth),
         }
     }
 
@@ -180,14 +253,14 @@ impl CommittedStorage {
         &self,
         edit: &mut DocumentEdit<'_>,
     ) -> std::io::Result<()> {
-        let _commit = self.lock_for_write()?;
-        let _guard = self.lock()?;
         if !self.saved_accounts_enabled() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
                 "Saved accounts are disabled",
             ));
         }
+        let _commit = self.lock_for_write()?;
+        let _guard = self.lock()?;
         self.inner.edit_document(edit)
     }
 
@@ -281,6 +354,31 @@ impl CommittedStorage {
         let _guard = self.lock()?;
         self.inner.delete()
     }
+}
+
+/// Signs in `auth` beside the stored ChatGPT logins, or replaces any other credential.
+fn install_login(document: &mut Option<AuthDocument>, auth: &AuthDotJson) -> std::io::Result<()> {
+    match document {
+        Some(document) if !document.other_sessions.is_empty() => document.install(auth.clone()),
+        Some(document) if document.active.auth.resolved_mode() == AuthMode::Chatgpt => {
+            // Credentials that identify nobody replace a sole login.
+            if document.install(auth.clone()).is_err() {
+                *document = AuthDocument::single(auth.clone());
+            }
+            Ok(())
+        }
+        _ => {
+            *document = Some(AuthDocument::single(auth.clone()));
+            Ok(())
+        }
+    }
+}
+
+fn find_account(document: Option<AuthDocument>, account_id: &str) -> Option<AuthDotJson> {
+    document?
+        .logins()
+        .find(|login| login.auth.has_account_id(account_id))
+        .map(|login| login.auth.clone())
 }
 
 #[cfg(test)]

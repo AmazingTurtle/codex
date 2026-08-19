@@ -113,6 +113,7 @@ impl Transport {
                     AgentIdentityAuthPolicy::JwtOnly
                 },
                 agent_identity_session_fallback: Default::default(),
+                chatgpt_account_id: None,
             },
             routing: data.get_or_init(|| config.workspace_routing_context()),
             factory: config.http_client_factory(),

@@ -43,14 +43,8 @@ fn independent_login_survives_refresh() -> anyhow::Result<()> {
         let mut refreshed = first.clone();
         refreshed.tokens.as_mut().unwrap().refresh_token = "rotated".into();
         store.compare_and_save(&first, &refreshed)?;
-        assert!(
-            store
-                .edit_sessions(&mut |doc| doc
-                    .as_mut()
-                    .unwrap()
-                    .add(credential("third", "team-c").unwrap(), vec![]))
-                .is_err()
-        );
+        let third = credential("third", "team-c")?;
+        store.edit_sessions(&mut |doc| doc.as_mut().unwrap().add(third.clone(), vec![]))?;
         // A refresh started before another process made Kai inactive.
         let result = crate::auth::manager::persist_tokens(
             &store,
@@ -63,9 +57,10 @@ fn independent_login_survives_refresh() -> anyhow::Result<()> {
         assert!(result.is_err());
         let document = store.sessions()?.unwrap();
         assert_eq!(document.active.auth, refreshed);
-        let [other] = document.other_sessions.as_slice() else {
-            panic!("expected Kai")
+        let [other, unrelated] = document.other_sessions.as_slice() else {
+            panic!("expected Kai and the third login")
         };
+        assert_eq!(unrelated.auth, third);
         assert_eq!(
             other.auth.tokens.as_ref().unwrap().refresh_token,
             "rotated-kai"
@@ -195,6 +190,46 @@ fn explicit_sign_in_recovers_malformed_credentials() -> anyhow::Result<()> {
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path)?)?,
         serde_json::to_value(first)?
+    );
+    Ok(())
+}
+
+/// A keyring that cannot be read leaves the fallback file as the only usable store.
+#[test]
+fn unreadable_keyring_keeps_every_login_in_the_fallback_file() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let keyring = MockKeyringStore::default();
+    let key = super::super::compute_store_key(home.path())?;
+    let open = |mode| {
+        create_auth_storage_with_store(
+            home.path().into(),
+            mode,
+            Arc::new(keyring.clone()),
+            AuthKeyringBackendKind::Direct,
+        )
+    };
+    let file = open(AuthCredentialsStoreMode::File);
+    let logins = [
+        credential("ada", "team-a")?,
+        credential("kai", "team-b")?,
+        credential("lin", "team-c")?,
+    ];
+    file.save(&logins[0])?;
+    file.save(&logins[1])?;
+    let auto = open(AuthCredentialsStoreMode::Auto);
+    let break_keyring =
+        || keyring.set_error(&key, keyring::Error::Invalid("error".into(), "load".into()));
+    break_keyring();
+    let stored = auto.document()?.unwrap();
+    assert_eq!(stored.logins().count(), 2);
+    auto.save(&logins[2])?;
+    let stored = file.document()?.unwrap();
+    assert_eq!(
+        stored
+            .logins()
+            .map(|login| login.auth.clone())
+            .collect::<Vec<_>>(),
+        vec![logins[2].clone(), logins[0].clone(), logins[1].clone()]
     );
     Ok(())
 }

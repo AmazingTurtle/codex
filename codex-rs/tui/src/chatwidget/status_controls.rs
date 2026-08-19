@@ -298,6 +298,98 @@ impl ChatWidget {
         self.active_status = std::sync::Weak::new();
     }
 
+    pub(super) fn next_status_refresh_request(&mut self) -> Option<u64> {
+        let request_id = self.next_status_refresh_request_id;
+        self.next_status_refresh_request_id = request_id.checked_add(1)?;
+        Some(request_id)
+    }
+
+    /// Finalize the previous widget's cards and keep late results distinct from new requests.
+    pub(crate) fn inherit_status_refresh_sequence(&mut self, previous: &mut Self) {
+        self.next_status_refresh_request_id = self
+            .next_status_refresh_request_id
+            .max(previous.next_status_refresh_request_id);
+        previous.pending_selected_account_status_requests.clear();
+        for (_, handle) in previous.refreshing_all_account_status_outputs.drain(..) {
+            handle.fail_account_limits_refresh(
+                "status view changed while limits were loading".to_string(),
+            );
+        }
+    }
+
+    pub(crate) fn add_all_account_status_output(
+        &mut self,
+        request_id: u64,
+        quota_request: Option<uuid::Uuid>,
+    ) {
+        let default_usage = TokenUsage::default();
+        let token_info = self.token_info.as_ref();
+        let total_usage = token_info
+            .map(|ti| &ti.total_token_usage)
+            .unwrap_or(&default_usage);
+        let collaboration_mode = self.collaboration_mode_label();
+        let model = self.accepted_model();
+        let model_default_reasoning_effort =
+            self.model_catalog
+                .try_list_models()
+                .ok()
+                .and_then(|models| {
+                    models
+                        .into_iter()
+                        .find(|preset| preset.model == model)
+                        .map(|preset| preset.default_reasoning_effort)
+                });
+        let configured_reasoning_effort = if self.cloud_picker_selection.is_none() {
+            self.config.model_reasoning_effort.clone()
+        } else {
+            None
+        };
+        let reasoning_effort_override = Some(
+            self.accepted_reasoning_effort()
+                .or(configured_reasoning_effort)
+                .or(model_default_reasoning_effort),
+        );
+        let rate_limit_snapshots: Vec<RateLimitSnapshotDisplay> = self
+            .rate_limit_snapshots_by_limit_id
+            .values()
+            .cloned()
+            .collect();
+        let agents_summary =
+            crate::status::compose_agents_summary(&self.config, &self.instruction_source_paths);
+        let (cell, report) = crate::status::new_status_output_with_rate_limits_handle(
+            &self.config,
+            model.to_owned(),
+            self.confirmed_permissions.as_deref(),
+            self.requires_openai_auth,
+            self.thread_id
+                .map(|_| self.config.model_provider_id.as_str()),
+            self.remote_connection.as_ref(),
+            self.status_account_display.as_ref(),
+            token_info,
+            total_usage,
+            &self.thread_id,
+            self.thread_name.clone(),
+            self.forked_from,
+            &rate_limit_snapshots,
+            self.quota_plan,
+            Local::now(),
+            self.model_display_name_for(model),
+            collaboration_mode,
+            reasoning_effort_override,
+            agents_summary,
+            quota_request.is_some(),
+        );
+        report.start_account_limits_refresh();
+        if let Some(quota_id) = quota_request {
+            self.pending_status_quota
+                .insert(quota_id, Arc::downgrade(&report));
+        }
+        self.refreshing_all_account_status_outputs
+            .push((request_id, Arc::clone(&report)));
+        self.request_thread_usage_for_status(&report);
+        self.add_to_history(cell);
+    }
+
     pub(crate) fn finish_status_rate_limit_refresh(
         &mut self,
         request_id: uuid::Uuid,
@@ -320,6 +412,49 @@ impl ChatWidget {
             .collect();
         report.finish_rate_limit_refresh(&rate_limit_snapshots, self.quota_plan, Local::now());
         self.request_redraw();
+    }
+
+    pub(crate) fn finish_all_account_status_refresh(
+        &mut self,
+        request_id: u64,
+        result: Result<AccountRateLimitsReadManyResponse, String>,
+    ) {
+        self.update_all_account_status_refresh(request_id, result, /*pending_accounts*/ 0);
+    }
+
+    pub(crate) fn update_all_account_status_refresh(
+        &mut self,
+        request_id: u64,
+        result: Result<AccountRateLimitsReadManyResponse, String>,
+        pending_accounts: usize,
+    ) {
+        let mut remaining = Vec::with_capacity(self.refreshing_all_account_status_outputs.len());
+        let mut updated_any = false;
+        for (pending_request_id, handle) in self.refreshing_all_account_status_outputs.drain(..) {
+            if pending_request_id == request_id {
+                updated_any = true;
+                match &result {
+                    Ok(response) => {
+                        handle.update_account_limits_refresh(
+                            response.clone(),
+                            pending_accounts,
+                            Local::now(),
+                            self.clock_format,
+                        );
+                    }
+                    Err(error) => handle.fail_account_limits_refresh(error.clone()),
+                }
+                if pending_accounts > 0 && result.is_ok() {
+                    remaining.push((pending_request_id, handle));
+                }
+            } else {
+                remaining.push((pending_request_id, handle));
+            }
+        }
+        self.refreshing_all_account_status_outputs = remaining;
+        if updated_any {
+            self.request_redraw();
+        }
     }
 
     pub(super) fn open_status_line_setup(&mut self) {

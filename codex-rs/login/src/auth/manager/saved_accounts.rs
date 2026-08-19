@@ -206,11 +206,10 @@ impl AuthManager {
         &self,
         memberships: Arc<dyn SavedAccountWorkspaceLoader>,
     ) -> io::Result<AddAccountLogin> {
-        let (storage, doc, source) = self.begin_account_change().await?;
+        let (storage, _, source) = self.begin_account_change().await?;
         if !storage.saved_accounts_enabled() {
             return Err(io::Error::other("Saved accounts are disabled"));
         }
-        doc.can_add()?;
         Ok(AddAccountLogin {
             accepts_callback: Arc::new(AtomicBool::new(true)),
             source,

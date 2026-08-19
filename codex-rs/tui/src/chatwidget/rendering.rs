@@ -529,6 +529,7 @@ impl ChatWidget {
             .iter()
             .chain(self.realtime_conversation.live_transcript_cells())
             .map(AsRef::as_ref)
+            .chain(self.pending_token_activity_output())
             .chain(hints)
     }
 

@@ -2,6 +2,8 @@ use super::*;
 use crate::auth::storage::AuthStorageBackend;
 use crate::auth::storage::FileAuthStorage;
 use crate::auth::storage::get_auth_file;
+use crate::test_support::read_chatgpt_accounts;
+use crate::test_support::write_chatgpt_accounts;
 use crate::token_data::IdTokenInfo;
 use codex_protocol::account::PlanType as AccountPlanType;
 use codex_protocol::auth::AuthMode;
@@ -58,6 +60,430 @@ fn header_auth_exposes_a_valid_chatgpt_account_id() {
         let auth = CodexAuth::Headers(AuthHeaders::new(headers));
         assert_eq!(auth.get_account_id().as_deref(), expected_account_id);
     }
+}
+
+fn stored_chatgpt_auth(account_id: &str, access_token: &str) -> AuthDotJson {
+    AuthDotJson {
+        auth_mode: Some(AuthMode::Chatgpt),
+        openai_api_key: None,
+        tokens: Some(TokenData {
+            id_token: IdTokenInfo {
+                raw_jwt: "e30.e30.c2ln".to_string(),
+                chatgpt_account_id: Some(account_id.to_string()),
+                ..Default::default()
+            },
+            access_token: access_token.to_string(),
+            refresh_token: format!("refresh-{account_id}"),
+            oauth_provenance: None,
+            login_owner_id: None,
+            account_id: Some(account_id.to_string()),
+        }),
+        last_refresh: Some(Utc::now()),
+        agent_identity: None,
+        personal_access_token: None,
+        bedrock_api_key: None,
+        bedrock_access_keys: None,
+    }
+}
+
+fn stored_account_ids(codex_home: &std::path::Path) -> Vec<String> {
+    read_chatgpt_accounts(codex_home)
+        .expect("load accounts")
+        .iter()
+        .filter_map(AuthDotJson::chatgpt_account_id)
+        .collect()
+}
+
+#[test]
+fn save_auth_replaces_malformed_chatgpt_account_storage() {
+    let home = tempdir().expect("temporary home");
+    let storage = FileAuthStorage::new(home.path().to_path_buf());
+    for malformed in ["", "{", r#"{"tokens":"credential-data"}"#] {
+        std::fs::write(home.path().join("auth.json"), malformed).expect("seed malformed auth");
+        assert!(storage.load().is_err());
+        let auth = stored_chatgpt_auth("new-account", "new-access-token");
+        save_auth(
+            home.path(),
+            &auth,
+            AuthCredentialsStoreMode::File,
+            AuthKeyringBackendKind::default(),
+        )
+        .expect("explicit login can replace malformed credentials");
+        let saved = storage
+            .load()
+            .expect("read new login")
+            .expect("stored login");
+        assert_eq!(saved.chatgpt_account_id().as_deref(), Some("new-account"));
+        assert_eq!(saved.tokens.unwrap().access_token, "new-access-token");
+    }
+}
+
+#[test]
+fn account_scoped_storage_updates_only_selected_credentials() {
+    let codex_home = tempdir().expect("temporary Codex home");
+    write_chatgpt_accounts(
+        codex_home.path(),
+        &[
+            stored_chatgpt_auth("account-a", "access-a"),
+            stored_chatgpt_auth("account-b", "access-b"),
+        ],
+    )
+    .expect("store accounts");
+    let selected = create_auth_storage(
+        codex_home.path().to_path_buf(),
+        AuthCredentialsStoreMode::File,
+        AuthKeyringBackendKind::Direct,
+    )
+    .for_account("account-b");
+    let expected = selected
+        .load()
+        .expect("load selected account")
+        .and_then(|auth| auth.tokens)
+        .expect("selected tokens");
+    persist_tokens(
+        &selected,
+        &expected,
+        /*provenance*/ None,
+        /*id_token*/ None,
+        Some("refreshed-b".to_string()),
+        /*refresh_token*/ None,
+    )
+    .expect("persist the refreshed inactive account");
+
+    let access_tokens = read_chatgpt_accounts(codex_home.path())
+        .expect("load accounts")
+        .into_iter()
+        .map(|auth| {
+            let access_token = auth.tokens.clone().map(|tokens| tokens.access_token);
+            (auth.chatgpt_account_id(), access_token)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        access_tokens,
+        vec![
+            (Some("account-a".to_string()), Some("access-a".to_string())),
+            (
+                Some("account-b".to_string()),
+                Some("refreshed-b".to_string())
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+#[serial(codex_auth_env)]
+async fn account_scoped_auth_returns_existing_credentials_when_proactive_refresh_fails() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let _refresh_url_guard = EnvVarGuard::set(
+        REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR,
+        &format!("{}/oauth/token", server.uri()),
+    );
+    let codex_home = tempdir().expect("temporary Codex home");
+    let mut stored = vec![stored_chatgpt_auth(WORKSPACE_ID_ALLOWED, "access-active")];
+    let mut scoped = stored_chatgpt_auth(WORKSPACE_ID_SECOND_ALLOWED, "access-scoped");
+    scoped.last_refresh = Some(Utc::now() - chrono::Duration::days(9));
+    stored.push(scoped.clone());
+    write_chatgpt_accounts(codex_home.path(), &stored).expect("store accounts");
+    let stored = read_chatgpt_accounts(codex_home.path()).expect("load normalized accounts");
+    let scoped = stored[1].clone();
+    let config = build_config(
+        codex_home.path(),
+        /*forced_login_method*/ None,
+        /*forced_chatgpt_workspace_id*/ None,
+    )
+    .await;
+    let manager =
+        AuthManager::shared_from_auth_config(config, /*enable_codex_api_key_env*/ false)
+            .await
+            .expect("build auth manager");
+
+    let auth = manager
+        .auth_for_chatgpt_account(WORKSPACE_ID_SECOND_ALLOWED)
+        .await
+        .expect("proactive refresh failure should not fail scoped auth")
+        .expect("scoped auth should remain available");
+
+    assert_eq!(auth.get_current_auth_json(), Some(scoped));
+    assert_eq!(
+        read_chatgpt_accounts(codex_home.path()).expect("load stored accounts"),
+        stored
+    );
+    server.verify().await;
+}
+
+#[tokio::test]
+#[serial(codex_auth_env)]
+async fn account_scoped_unauthorized_recovery_refreshes_once_after_reload() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "refreshed-access",
+            "refresh_token": "refreshed-refresh",
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let _refresh_url_guard = EnvVarGuard::set(
+        REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR,
+        &format!("{}/oauth/token", server.uri()),
+    );
+    let codex_home = tempdir().expect("temporary Codex home");
+    let mut stored = vec![stored_chatgpt_auth(WORKSPACE_ID_ALLOWED, "access-active")];
+    let mut scoped = stored_chatgpt_auth(WORKSPACE_ID_SECOND_ALLOWED, "access-scoped");
+    let stale_refresh = Utc::now() - chrono::Duration::days(9);
+    scoped.last_refresh = Some(stale_refresh);
+    stored.push(scoped.clone());
+    write_chatgpt_accounts(codex_home.path(), &stored).expect("store accounts");
+    let stored = read_chatgpt_accounts(codex_home.path()).expect("load normalized accounts");
+    let scoped = stored[1].clone();
+    let config = build_config(
+        codex_home.path(),
+        /*forced_login_method*/ None,
+        /*forced_chatgpt_workspace_id*/ None,
+    )
+    .await;
+    let manager =
+        AuthManager::shared_from_auth_config(config, /*enable_codex_api_key_env*/ false)
+            .await
+            .expect("build auth manager");
+    let scoped_auth = manager
+        .reload_chatgpt_account_auth(WORKSPACE_ID_SECOND_ALLOWED)
+        .await
+        .expect("load scoped auth")
+        .expect("scoped auth should exist");
+    let mut recovery = manager.unauthorized_recovery_for_auth(scoped_auth);
+
+    let reload_result = recovery.next().await.expect("reload should succeed");
+
+    assert_eq!(reload_result.auth_state_changed(), Some(false));
+    assert_eq!(
+        server
+            .received_requests()
+            .await
+            .expect("inspect refresh requests")
+            .len(),
+        0
+    );
+
+    let refresh_result = recovery.next().await.expect("refresh should succeed");
+
+    assert_eq!(refresh_result.auth_state_changed(), Some(true));
+    assert_eq!(
+        server
+            .received_requests()
+            .await
+            .expect("inspect refresh requests")
+            .len(),
+        1
+    );
+    let refreshed = read_chatgpt_accounts(codex_home.path()).expect("load refreshed accounts");
+    let refreshed_at = refreshed[1]
+        .last_refresh
+        .expect("last_refresh should be recorded");
+    let mut expected_scoped = scoped;
+    let expected_tokens = expected_scoped.tokens.as_mut().expect("scoped tokens");
+    expected_tokens.access_token = "refreshed-access".to_string();
+    expected_tokens.refresh_token = "refreshed-refresh".to_string();
+    expected_scoped.last_refresh = Some(refreshed_at);
+    let mut expected = stored;
+    expected[1] = expected_scoped;
+    assert_eq!(refreshed, expected);
+    assert!(refreshed_at > stale_refresh);
+    server.verify().await;
+}
+
+#[tokio::test]
+async fn chatgpt_logins_are_merged_and_can_rotate() {
+    let codex_home = tempdir().expect("temporary Codex home");
+    let first = stored_chatgpt_auth("account-a", "access-a");
+    let second = stored_chatgpt_auth("account-b", "access-b");
+    let third = stored_chatgpt_auth("account-c", "access-c");
+    save_auth(
+        codex_home.path(),
+        &first,
+        AuthCredentialsStoreMode::File,
+        AuthKeyringBackendKind::Direct,
+    )
+    .expect("store first account");
+    save_auth(
+        codex_home.path(),
+        &second,
+        AuthCredentialsStoreMode::File,
+        AuthKeyringBackendKind::Direct,
+    )
+    .expect("store second account");
+    save_auth(
+        codex_home.path(),
+        &third,
+        AuthCredentialsStoreMode::File,
+        AuthKeyringBackendKind::Direct,
+    )
+    .expect("store third account");
+
+    assert_eq!(
+        stored_account_ids(codex_home.path()),
+        vec!["account-c", "account-a", "account-b"]
+    );
+
+    let config = build_config(
+        codex_home.path(),
+        /*forced_login_method*/ None,
+        /*forced_chatgpt_workspace_id*/ None,
+    )
+    .await;
+    let manager =
+        AuthManager::shared_from_auth_config(config, /*enable_codex_api_key_env*/ false)
+            .await
+            .expect("build auth manager");
+
+    let bound = manager
+        .select_chatgpt_account_for_session()
+        .expect("bind the session")
+        .expect("active account");
+    assert_eq!(bound.account_id, "account-c");
+    let mut selected = Vec::new();
+    for (limited, attempted, eligible) in [
+        ("account-c", vec!["account-c"], None),
+        ("account-a", vec!["account-a"], Some(vec!["account-c"])),
+        ("account-c", vec!["account-c", "account-a"], Some(vec![])),
+    ] {
+        let to_strings = |ids: Vec<&str>| ids.into_iter().map(str::to_string).collect::<Vec<_>>();
+        let eligible = eligible.map(to_strings);
+        selected.push(
+            manager
+                .rotate_chatgpt_account_after_limit(
+                    limited,
+                    &to_strings(attempted),
+                    eligible.as_deref(),
+                )
+                .await
+                .expect("move away from the limited account")
+                .map(|binding| binding.account_id),
+        );
+    }
+    assert_eq!(
+        selected,
+        vec![
+            Some("account-a".to_string()),
+            Some("account-c".to_string()),
+            None
+        ]
+    );
+    let mut stored = stored_account_ids(codex_home.path());
+    assert_eq!(stored[0], "account-c");
+    stored.sort();
+    assert_eq!(stored, vec!["account-a", "account-b", "account-c"]);
+
+    save_auth(
+        codex_home.path(),
+        &stored_chatgpt_auth("account-a", "new-access-a"),
+        AuthCredentialsStoreMode::File,
+        AuthKeyringBackendKind::Direct,
+    )
+    .expect("sign in to a stored account again");
+    let accounts = read_chatgpt_accounts(codex_home.path()).expect("load accounts");
+    assert_eq!(
+        (
+            accounts.len(),
+            accounts[0].chatgpt_account_id(),
+            accounts[0].tokens.as_ref().map(|t| t.access_token.as_str()),
+        ),
+        (3, Some("account-a".to_string()), Some("new-access-a"))
+    );
+}
+
+#[tokio::test]
+async fn session_selection_uses_eligible_stored_account_when_active_account_is_blocked() {
+    let codex_home = tempdir().expect("temporary Codex home");
+    let mut stored = vec![stored_chatgpt_auth("blocked-account", "blocked-access")];
+    stored.push(stored_chatgpt_auth("allowed-account", "allowed-access"));
+    write_chatgpt_accounts(codex_home.path(), &stored).expect("store accounts");
+    let stored_before =
+        read_chatgpt_accounts(codex_home.path()).expect("load accounts before selection");
+    let config = build_config(
+        codex_home.path(),
+        /*forced_login_method*/ None,
+        Some(vec!["allowed-account".to_string()]),
+    )
+    .await;
+    let manager =
+        AuthManager::shared_from_auth_config(config, /*enable_codex_api_key_env*/ false)
+            .await
+            .expect("build auth manager");
+
+    assert!(manager.auth_cached().is_none());
+    assert_eq!(
+        manager
+            .select_chatgpt_account_for_session()
+            .expect("select eligible stored account"),
+        Some(ChatgptAccountBinding {
+            account_id: "allowed-account".to_string(),
+            manual_switch_revision: 0,
+        })
+    );
+    assert_eq!(
+        read_chatgpt_accounts(codex_home.path()).expect("load accounts"),
+        stored_before
+    );
+}
+
+#[tokio::test]
+#[serial(codex_auth_env)]
+async fn removing_active_account_promotes_allowed_workspace() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/revoke"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let _revoke_url_guard = EnvVarGuard::set(
+        REVOKE_TOKEN_URL_OVERRIDE_ENV_VAR,
+        &format!("{}/oauth/revoke", server.uri()),
+    );
+    let codex_home = tempdir().expect("temporary Codex home");
+    let active = stored_chatgpt_auth(WORKSPACE_ID_ALLOWED, "access-active");
+    let disallowed = stored_chatgpt_auth(WORKSPACE_ID_DISALLOWED, "access-disallowed");
+    let allowed = stored_chatgpt_auth(WORKSPACE_ID_SECOND_ALLOWED, "access-allowed");
+    write_chatgpt_accounts(codex_home.path(), &[active, disallowed, allowed])
+        .expect("store accounts");
+    let config = build_config(
+        codex_home.path(),
+        /*forced_login_method*/ None,
+        Some(vec![
+            WORKSPACE_ID_ALLOWED.to_string(),
+            WORKSPACE_ID_SECOND_ALLOWED.to_string(),
+        ]),
+    )
+    .await;
+    let manager =
+        AuthManager::shared_from_auth_config(config, /*enable_codex_api_key_env*/ false)
+            .await
+            .expect("build auth manager");
+
+    assert!(
+        manager
+            .logout_chatgpt_account(WORKSPACE_ID_ALLOWED)
+            .await
+            .expect("remove active account")
+    );
+
+    assert_eq!(
+        stored_account_ids(codex_home.path()),
+        vec![WORKSPACE_ID_SECOND_ALLOWED, WORKSPACE_ID_DISALLOWED]
+    );
+    assert_eq!(
+        manager.auth_cached().and_then(|auth| auth.get_account_id()),
+        Some(WORKSPACE_ID_SECOND_ALLOWED.to_string())
+    );
+    server.verify().await;
 }
 
 #[tokio::test]
@@ -1385,6 +1811,7 @@ async fn unauthorized_recovery_reports_mode_and_step_names() {
         step: UnauthorizedRecoveryStep::Reload,
         expected_account_id: None,
         mode: UnauthorizedRecoveryMode::Managed,
+        scoped_auth: None,
     };
     assert_eq!(managed.mode_name(), "managed");
     assert_eq!(managed.step_name(), "reload");
@@ -1394,6 +1821,7 @@ async fn unauthorized_recovery_reports_mode_and_step_names() {
         step: UnauthorizedRecoveryStep::ExternalRefresh,
         expected_account_id: None,
         mode: UnauthorizedRecoveryMode::External,
+        scoped_auth: None,
     };
     assert_eq!(external.mode_name(), "external");
     assert_eq!(external.step_name(), "external_refresh");
@@ -2839,6 +3267,76 @@ async fn auth_manager_rejects_disallowed_stored_and_external_auth() {
 
 #[tokio::test]
 #[serial(codex_auth_env)]
+async fn account_scoped_chatgpt_auth_respects_login_method_policy() {
+    let _access_token_guard = remove_access_token_env_var();
+
+    for (forced_login_method, managed_allowed_login_methods) in [
+        (Some(ForcedLoginMethod::Api), None),
+        (None, Some(vec![ForcedLoginMethod::Api])),
+    ] {
+        let codex_home = tempdir().unwrap();
+        let mut stored = vec![stored_chatgpt_auth(WORKSPACE_ID_ALLOWED, "access-allowed")];
+        stored.push(stored_chatgpt_auth(
+            WORKSPACE_ID_SECOND_ALLOWED,
+            "access-second-allowed",
+        ));
+        write_chatgpt_accounts(codex_home.path(), &stored).expect("store accounts");
+        let stored = read_chatgpt_accounts(codex_home.path()).expect("load stored accounts");
+        let mut config = build_config(
+            codex_home.path(),
+            forced_login_method,
+            /*forced_chatgpt_workspace_id*/ None,
+        )
+        .await;
+        config.managed_auth_policy.allowed_login_methods = managed_allowed_login_methods;
+        let manager =
+            AuthManager::shared_from_auth_config(config, /*enable_codex_api_key_env*/ false)
+                .await
+                .expect("build auth manager");
+
+        assert_eq!(
+            manager.chatgpt_accounts().expect("list accounts"),
+            vec![
+                ChatgptAccount {
+                    account_id: WORKSPACE_ID_ALLOWED.to_string(),
+                    email: None,
+                    plan_type: AccountPlanType::Unknown,
+                    is_active: true,
+                    is_eligible: false,
+                },
+                ChatgptAccount {
+                    account_id: WORKSPACE_ID_SECOND_ALLOWED.to_string(),
+                    email: None,
+                    plan_type: AccountPlanType::Unknown,
+                    is_active: false,
+                    is_eligible: false,
+                },
+            ]
+        );
+        let auth_error = manager
+            .auth_for_chatgpt_account(WORKSPACE_ID_SECOND_ALLOWED)
+            .await
+            .expect_err("account-scoped auth must reject ChatGPT credentials");
+        let switch_error = manager
+            .switch_chatgpt_account(WORKSPACE_ID_ALLOWED)
+            .await
+            .expect_err("account switching must reject ChatGPT credentials");
+        assert_eq!(
+            (auth_error.kind(), switch_error.kind()),
+            (
+                std::io::ErrorKind::PermissionDenied,
+                std::io::ErrorKind::PermissionDenied,
+            )
+        );
+        assert_eq!(
+            read_chatgpt_accounts(codex_home.path()).expect("load accounts"),
+            stored
+        );
+    }
+}
+
+#[tokio::test]
+#[serial(codex_auth_env)]
 async fn api_only_policy_rejects_access_tokens_before_hydration() {
     let codex_home = tempdir().unwrap();
     let server = MockServer::start().await;
@@ -3000,6 +3498,149 @@ async fn enforce_login_restrictions_logs_out_for_workspace_mismatch() {
     assert!(
         !codex_home.path().join("auth.json").exists(),
         "auth.json should be removed on mismatch"
+    );
+}
+
+#[tokio::test]
+#[serial(codex_auth_env)]
+async fn enforce_login_restrictions_promotes_an_allowed_stored_account() {
+    let codex_home = tempdir().unwrap();
+    let _access_token_guard = remove_access_token_env_var();
+    let mut stored = vec![stored_chatgpt_auth(
+        WORKSPACE_ID_DISALLOWED,
+        "access-disallowed",
+    )];
+    stored.push(stored_chatgpt_auth(WORKSPACE_ID_ALLOWED, "access-allowed"));
+    write_chatgpt_accounts(codex_home.path(), &stored).expect("store accounts");
+    let config = build_config(
+        codex_home.path(),
+        /*forced_login_method*/ None,
+        Some(vec![WORKSPACE_ID_ALLOWED.to_string()]),
+    )
+    .await;
+
+    super::enforce_login_restrictions(&config)
+        .await
+        .expect("allowed stored account should satisfy policy");
+
+    let stored = stored_account_ids(codex_home.path());
+    assert_eq!(
+        stored,
+        vec![
+            WORKSPACE_ID_ALLOWED.to_string(),
+            WORKSPACE_ID_DISALLOWED.to_string()
+        ]
+    );
+}
+
+#[tokio::test]
+#[serial(codex_auth_env)]
+async fn enforce_login_restrictions_promotes_an_account_allowed_by_managed_policy() {
+    let codex_home = tempdir().unwrap();
+    let _access_token_guard = remove_access_token_env_var();
+    let mut stored = vec![stored_chatgpt_auth(
+        WORKSPACE_ID_DISALLOWED,
+        "access-disallowed",
+    )];
+    stored.push(stored_chatgpt_auth(WORKSPACE_ID_ALLOWED, "access-allowed"));
+    write_chatgpt_accounts(codex_home.path(), &stored).expect("store accounts");
+    let mut config = build_config(
+        codex_home.path(),
+        /*forced_login_method*/ None,
+        /*forced_chatgpt_workspace_id*/ None,
+    )
+    .await;
+    config.managed_auth_policy.allowed_chatgpt_workspaces =
+        Some(vec![WORKSPACE_ID_ALLOWED.to_string()]);
+
+    super::enforce_login_restrictions(&config)
+        .await
+        .expect("managed policy should promote the allowed stored account");
+    let manager =
+        AuthManager::shared_from_auth_config(config, /*enable_codex_api_key_env*/ false)
+            .await
+            .expect("build auth manager");
+
+    let stored = stored_account_ids(codex_home.path());
+    assert_eq!(
+        (
+            manager.auth().await.and_then(|auth| auth.get_account_id()),
+            stored,
+        ),
+        (
+            Some(WORKSPACE_ID_ALLOWED.to_string()),
+            vec![
+                WORKSPACE_ID_ALLOWED.to_string(),
+                WORKSPACE_ID_DISALLOWED.to_string()
+            ],
+        )
+    );
+}
+
+#[tokio::test]
+#[serial(codex_auth_env)]
+async fn multiple_chatgpt_accounts_counts_only_accounts_allowed_by_policy() {
+    let codex_home = tempdir().unwrap();
+    let _access_token_guard = remove_access_token_env_var();
+    let mut stored = vec![stored_chatgpt_auth(WORKSPACE_ID_ALLOWED, "access-allowed")];
+    stored.push(stored_chatgpt_auth(
+        WORKSPACE_ID_SECOND_ALLOWED,
+        "access-second-allowed",
+    ));
+    write_chatgpt_accounts(codex_home.path(), &stored).expect("store accounts");
+
+    let unrestricted = AuthManager::shared_from_auth_config(
+        build_config(
+            codex_home.path(),
+            /*forced_login_method*/ None,
+            /*forced_chatgpt_workspace_id*/ None,
+        )
+        .await,
+        /*enable_codex_api_key_env*/ false,
+    )
+    .await
+    .expect("build auth manager");
+    let mut one_allowed_config = build_config(
+        codex_home.path(),
+        /*forced_login_method*/ None,
+        /*forced_chatgpt_workspace_id*/ None,
+    )
+    .await;
+    one_allowed_config
+        .managed_auth_policy
+        .allowed_chatgpt_workspaces = Some(vec![WORKSPACE_ID_ALLOWED.to_string()]);
+    let one_allowed = AuthManager::shared_from_auth_config(
+        one_allowed_config,
+        /*enable_codex_api_key_env*/ false,
+    )
+    .await
+    .expect("build auth manager");
+    let mut both_allowed_config = build_config(
+        codex_home.path(),
+        /*forced_login_method*/ None,
+        /*forced_chatgpt_workspace_id*/ None,
+    )
+    .await;
+    both_allowed_config
+        .managed_auth_policy
+        .allowed_chatgpt_workspaces = Some(vec![
+        WORKSPACE_ID_ALLOWED.to_string(),
+        WORKSPACE_ID_SECOND_ALLOWED.to_string(),
+    ]);
+    let both_allowed = AuthManager::shared_from_auth_config(
+        both_allowed_config,
+        /*enable_codex_api_key_env*/ false,
+    )
+    .await
+    .expect("build auth manager");
+
+    assert_eq!(
+        (
+            unrestricted.has_multiple_chatgpt_accounts(),
+            one_allowed.has_multiple_chatgpt_accounts(),
+            both_allowed.has_multiple_chatgpt_accounts(),
+        ),
+        (true, false, true)
     );
 }
 

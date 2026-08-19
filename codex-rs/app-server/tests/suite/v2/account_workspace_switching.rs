@@ -804,13 +804,15 @@ async fn saved_logins_sharing_a_workspace_remain_distinct() -> Result<()> {
         .context("second saved login")?
         .session_id;
     assert_eq!(listing.active_session_id.as_ref(), Some(first));
-    let id = app
-        .send_request("accountSession/add", Some(json!({})))
+    // Better Codex does not limit the number of saved logins.
+    let (third, _) = start_add(&mut app).await?;
+    let cancel = app
+        .send_request(
+            "account/login/cancel",
+            Some(json!({"loginId": third.login_id})),
+        )
         .await?;
-    let error = app
-        .read_stream_until_error_message(RequestId::Integer(id))
-        .await?;
-    assert!(error.error.message.contains("two accounts"));
+    let _: CancelLoginAccountResponse = app.read_response(cancel).await?;
     let id = app
         .send_request(
             "accountSession/switch",

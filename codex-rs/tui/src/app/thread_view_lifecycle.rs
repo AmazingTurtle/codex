@@ -420,6 +420,7 @@ impl App {
             // The new widget has no thread ID yet, but its catalog may belong to the old thread.
             chat_widget.daybreak_refresh_pending =
                 session.is_some() && previous.thread_id().is_some();
+            chat_widget.inherit_status_refresh_sequence(previous);
         }
         chat_widget.fork_in_progress = previous.fork_in_progress;
         // Transfer the last-written terminal title to the replacement widget

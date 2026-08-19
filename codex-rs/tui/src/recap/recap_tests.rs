@@ -75,9 +75,8 @@ async fn usage_menu_keeps_the_recap_available_after_watching() -> anyhow::Result
     assert_eq!(saved["tui"]["recap_2026_seen"].as_bool(), Some(true));
     assert!(!chat.year_recap_idle());
 
-    chat.show_selection_view(chat.usage_menu_params(today));
-    insta::assert_snapshot!("usage_year_recap", render_bottom_popup(&chat, /*width*/ 80));
-    chat.handle_key_event(KeyCode::Char('3').into());
+    let item = chat.year_recap_usage_item(today).expect("recap in season");
+    (item.actions[0])(&chat.app_event_tx);
     assert!(matches!(
         rx.try_recv(),
         Ok(AppEvent::YearRecap(Action::Replay))

@@ -527,7 +527,7 @@ fn restricted_input_preserves_blocked_drafts_and_attachments() {
             "/unknown",
             "/q extra",
             "/q\nkeep my draft",
-            "/status extra",
+            "/diff extra",
             "/status\nkeep my draft",
             "/clear recovery\nkeep my draft",
             "/new recovery\nkeep my draft",

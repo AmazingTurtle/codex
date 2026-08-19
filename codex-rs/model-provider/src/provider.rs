@@ -95,6 +95,36 @@ impl std::error::Error for ProviderAccountError {}
 
 pub type ProviderAccountResult = std::result::Result<ProviderAccountState, ProviderAccountError>;
 
+/// Indicates that an account pinned to a model session was removed from persisted auth.
+#[derive(Debug)]
+pub struct PinnedChatgptAccountUnavailable {
+    account_id: String,
+}
+
+impl PinnedChatgptAccountUnavailable {
+    pub fn new(account_id: impl Into<String>) -> Self {
+        Self {
+            account_id: account_id.into(),
+        }
+    }
+
+    pub fn account_id(&self) -> &str {
+        &self.account_id
+    }
+}
+
+impl fmt::Display for PinnedChatgptAccountUnavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "ChatGPT account `{}` pinned to this session is no longer available",
+            self.account_id
+        )
+    }
+}
+
+impl std::error::Error for PinnedChatgptAccountUnavailable {}
+
 /// Default model used for automatic approval review when a provider does not
 /// require a backend-specific model ID.
 pub const DEFAULT_APPROVAL_REVIEW_PREFERRED_MODEL: &str = "codex-auto-review";
@@ -239,9 +269,21 @@ pub trait ModelProvider: fmt::Debug + Send + Sync {
         &'a self,
         routing_context: &'a WorkspaceRoutingContext,
     ) -> ModelProviderFuture<'a, codex_protocol::error::Result<ResolvedResponsesProvider>> {
+        self.responses_api_provider_for_auth(routing_context, /*auth*/ None)
+    }
+
+    /// Resolves Responses routing with explicit request-scoped authentication when provided.
+    fn responses_api_provider_for_auth<'a>(
+        &'a self,
+        routing_context: &'a WorkspaceRoutingContext,
+        auth: Option<&'a CodexAuth>,
+    ) -> ModelProviderFuture<'a, codex_protocol::error::Result<ResolvedResponsesProvider>> {
         Box::pin(async move {
-            let provider = self.api_provider().await?;
-            let auth = self.auth().await;
+            let auth = match auth {
+                Some(auth) => Some(auth.clone()),
+                None => self.auth().await,
+            };
+            let provider = self.api_provider_for_auth(auth.as_ref())?;
             self.route_responses_api_provider(provider, auth.as_ref(), routing_context)
                 .await
         })
@@ -343,9 +385,30 @@ pub trait ModelProvider: fmt::Debug + Send + Sync {
             if !provider_uses_first_party_auth_path(self.info()) {
                 return self.api_auth().await.map(ResolvedProviderAuth::new);
             }
-            let auth = self.auth().await;
-            resolve_provider_auth_for_scope(self.auth_manager(), auth.as_ref(), self.info(), scope)
-                .await
+            let auth = match (self.auth_manager(), scope.chatgpt_account_id.as_deref()) {
+                (Some(auth_manager), Some(account_id)) => Some(
+                    auth_manager
+                        .auth_for_chatgpt_account(account_id)
+                        .await
+                        .map_err(codex_protocol::error::CodexErr::Io)?
+                        .ok_or_else(|| {
+                            codex_protocol::error::CodexErr::Io(std::io::Error::new(
+                                std::io::ErrorKind::NotFound,
+                                PinnedChatgptAccountUnavailable::new(account_id),
+                            ))
+                        })?,
+                ),
+                _ => self.auth().await,
+            };
+            let mut resolved = resolve_provider_auth_for_scope(
+                self.auth_manager(),
+                auth.as_ref(),
+                self.info(),
+                scope,
+            )
+            .await?;
+            resolved.credential = auth;
+            Ok(resolved)
         })
     }
 

@@ -379,9 +379,12 @@ impl ConfigRequestProcessor {
                 .apply_runtime_feature_enablement(&mut config);
         }
         if let Some((policy, requested)) = saved_accounts {
-            policy.set_enabled(
-                requested && config.features.enabled(Feature::ChatgptAccountSwitching),
-            );
+            if requested && config.features.enabled(Feature::ChatgptAccountSwitching) {
+                policy.set_enabled(/*enabled*/ true);
+            } else {
+                // Refreshes must keep the other accounts even if the client hides them.
+                policy.clear();
+            }
         }
         self.thread_manager.set_api_key_model_discovery_enabled(
             config.features.enabled(Feature::ApiKeyModelDiscovery),

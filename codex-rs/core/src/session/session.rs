@@ -944,6 +944,14 @@ impl Session {
                 model: model_info.slug.clone(),
             })
         };
+        let provider_info = session_configuration.provider.info();
+        let uses_first_party_chatgpt_auth =
+            provider_info.is_openai() && provider_info.requires_openai_auth;
+        let chatgpt_account_binding = if uses_first_party_chatgpt_auth {
+            auth_manager.select_chatgpt_account_for_session()?
+        } else {
+            None
+        };
         let forked_from_id = session_configuration
             .forked_from_thread_id
             .or_else(|| initial_history.forked_from_id());
@@ -2104,6 +2112,8 @@ impl Session {
                     .is_some(),
             )
             .with_budget_policy(budget_policy.clone())
+            .with_models_manager(Arc::clone(&models_manager))
+            .with_chatgpt_account_binding(chatgpt_account_binding)
             .with_executed_tool_calls(executed_tool_calls.clone())
             .with_restored_history(matches!(
                 &initial_history,

@@ -18,6 +18,7 @@ use codex_cli::run_login_with_api_key;
 use codex_cli::run_login_with_browser;
 use codex_cli::run_login_with_device_code;
 use codex_cli::run_logout;
+use codex_cli::run_logout_account;
 use codex_exec::Cli as ExecCli;
 use codex_exec::Command as ExecCommand;
 use codex_exec::ReviewArgs;
@@ -571,6 +572,10 @@ enum LoginSubcommand {
 struct LogoutCommand {
     #[clap(skip)]
     config_overrides: CliConfigOverrides,
+
+    /// Log out only the ChatGPT account matching this account ID or email.
+    #[arg(long, value_name = "ACCOUNT_ID_OR_EMAIL")]
+    account: Option<String>,
 }
 
 #[derive(Debug, Parser)]
@@ -1751,7 +1756,12 @@ async fn dispatch_cli(
                 &mut logout_cli.config_overrides,
                 root_config_overrides.clone(),
             );
-            run_logout(logout_cli.config_overrides).await;
+            match logout_cli.account {
+                Some(account_selector) => {
+                    run_logout_account(logout_cli.config_overrides, account_selector).await;
+                }
+                None => run_logout(logout_cli.config_overrides).await,
+            }
         }
         Some(Subcommand::Completion(completion_cli)) => {
             reject_remote_mode_for_subcommand(
@@ -2524,7 +2534,9 @@ async fn run_interactive_tui(
             )));
         }
 
-        eprintln!("WARNING: {reason}. Better Codex's interactive TUI may not work in this terminal.");
+        eprintln!(
+            "WARNING: {reason}. Better Codex's interactive TUI may not work in this terminal."
+        );
         if !confirm("Continue anyway? [y/N]: ")? {
             return Ok(AppExitInfo::fatal(format!(
                 "Refusing to start the interactive TUI because {reason}. Run in a supported terminal or unset TERM."

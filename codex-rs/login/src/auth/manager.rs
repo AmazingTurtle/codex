@@ -17,6 +17,13 @@ pub use account_grant::AccountOAuthGrantRevision;
 use account_grant::same_account_grant;
 use account_grant::same_account_login;
 
+#[path = "account_selection.rs"]
+mod account_selection;
+
+#[path = "accounts.rs"]
+mod accounts;
+pub use accounts::stored_chatgpt_accounts;
+
 use chrono::Utc;
 use http::StatusCode;
 use serde::Deserialize;
@@ -76,6 +83,7 @@ pub use crate::auth::bedrock_api_key::BedrockApiKeyAuth;
 pub use crate::auth::personal_access_token::PersonalAccessTokenAuth;
 pub use crate::auth::storage::AgentIdentityAuthRecord;
 pub use crate::auth::storage::AgentIdentityStorage;
+use crate::auth::storage::AuthDocument;
 pub use crate::auth::storage::AuthDotJson;
 pub use crate::auth::storage::AuthKeyringBackendKind;
 use crate::auth::storage::CommittedStorage;
@@ -125,6 +133,28 @@ pub enum CodexAuth {
     PersonalAccessToken(PersonalAccessTokenAuth),
     BedrockApiKey(BedrockApiKeyAuth),
     BedrockAccessKeys(BedrockAccessKeysAuth),
+}
+
+/// Display-safe metadata for one persisted ChatGPT account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatgptAccount {
+    pub account_id: String,
+    pub email: Option<String>,
+    pub plan_type: AccountPlanType,
+    pub is_active: bool,
+    pub is_eligible: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatgptAccountBinding {
+    pub account_id: String,
+    pub manual_switch_revision: u64,
+}
+
+#[derive(Debug, Default)]
+struct ManualAccountSelection {
+    revision: u64,
+    account_id: Option<String>,
 }
 
 /// Policy for resolving Agent Identity auth from a broader Codex auth snapshot.
@@ -1151,6 +1181,102 @@ async fn revoke_removed_grants(grants: &[AuthDotJson], config: &AuthRouteConfig)
     }
 }
 
+/// Removes one persisted ChatGPT account selected by account ID or email.
+///
+/// Account IDs take precedence over email matches. If an email identifies more
+/// than one stored account, the caller must use an account ID instead.
+pub async fn logout_account_with_revoke(
+    codex_home: &Path,
+    auth_credentials_store_mode: AuthCredentialsStoreMode,
+    keyring_backend_kind: AuthKeyringBackendKind,
+    account_selector: &str,
+    auth_route_config: &AuthRouteConfig,
+) -> std::io::Result<bool> {
+    logout_account_with_revoke_and_promotion(
+        codex_home,
+        auth_credentials_store_mode,
+        keyring_backend_kind,
+        account_selector,
+        auth_route_config,
+        /*preferred_accounts*/ None,
+    )
+    .await
+}
+
+/// Position of the matching login in [`AuthDocument::logins`].
+fn find_login(document: &AuthDocument, account_selector: &str) -> std::io::Result<Option<usize>> {
+    if let Some(index) = document
+        .logins()
+        .position(|login| login.auth.has_account_id(account_selector))
+    {
+        return Ok(Some(index));
+    }
+    let mut matches = document.logins().enumerate().filter(|(_, login)| {
+        login
+            .auth
+            .tokens
+            .as_ref()
+            .and_then(|tokens| tokens.id_token.email.as_deref())
+            .is_some_and(|email| email.eq_ignore_ascii_case(account_selector))
+    });
+    let index = matches.next().map(|(index, _)| index);
+    if matches.next().is_some() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "account selector `{account_selector}` matches multiple ChatGPT accounts; use an account ID instead"
+            ),
+        ));
+    }
+    Ok(index)
+}
+
+/// Removing the active account activates the first preferred one, else the next in order.
+async fn logout_account_with_revoke_and_promotion(
+    codex_home: &Path,
+    auth_credentials_store_mode: AuthCredentialsStoreMode,
+    keyring_backend_kind: AuthKeyringBackendKind,
+    account_selector: &str,
+    auth_route_config: &AuthRouteConfig,
+    preferred_accounts: Option<&[String]>,
+) -> std::io::Result<bool> {
+    let storage = create_auth_storage(
+        codex_home.to_path_buf(),
+        auth_credentials_store_mode,
+        keyring_backend_kind,
+    );
+    let removed = storage.edit_logins(|stored| {
+        let Some(document) = stored.as_mut() else {
+            return Ok(None);
+        };
+        let Some(index) = find_login(document, account_selector)? else {
+            return Ok(None);
+        };
+        let removed = if index > 0 {
+            document.other_sessions.remove(index - 1)
+        } else if document.other_sessions.is_empty() {
+            return Ok(stored.take().map(|document| document.active.auth));
+        } else {
+            let next = document
+                .other_sessions
+                .iter()
+                .position(|login| {
+                    preferred_accounts.is_some_and(|preferred| login.auth.is_account_in(preferred))
+                })
+                .unwrap_or(0);
+            document.promote(next)
+        };
+        Ok(Some(removed.auth))
+    })?;
+    let Some(removed) = removed else {
+        return Ok(false);
+    };
+    if let Err(err) = revoke_auth_tokens(Some(&removed), auth_route_config).await {
+        tracing::warn!("failed to revoke auth tokens during account logout: {err}");
+    }
+    Ok(true)
+}
+
 /// Store API-key credentials through the selected storage backend.
 pub fn login_with_api_key(
     codex_home: &Path,
@@ -1518,6 +1644,10 @@ async fn enforce_login_restrictions_with_agent_identity_authapi_base_url(
     config: &AuthConfig,
     agent_identity_authapi_base_url: Option<&str>,
 ) -> std::io::Result<()> {
+    if let Some(expected_account_ids) = config.effective_chatgpt_workspaces().as_deref() {
+        activate_allowed_stored_chatgpt_account(config, expected_account_ids)?;
+    }
+
     // Managed-only restrictions are enforced by AuthManager.
     if config.forced_login_method.is_none() && config.forced_chatgpt_workspace_id.is_none() {
         return Ok(());
@@ -1601,7 +1731,10 @@ async fn enforce_login_restrictions_with_agent_identity_authapi_base_url(
                         );
                     }
                 };
-                token_data.id_token.chatgpt_account_id
+                token_data
+                    .id_token
+                    .chatgpt_account_id
+                    .or_else(|| auth.get_account_id())
             }
         };
 
@@ -1630,6 +1763,32 @@ async fn enforce_login_restrictions_with_agent_identity_authapi_base_url(
         }
     }
 
+    Ok(())
+}
+
+fn activate_allowed_stored_chatgpt_account(
+    config: &AuthConfig,
+    expected_account_ids: &[String],
+) -> std::io::Result<()> {
+    let storage = create_auth_storage(
+        config.codex_home.clone(),
+        config.auth_credentials_store_mode,
+        config.keyring_backend_kind,
+    );
+    storage.edit_logins(|document| {
+        let Some(document) = document.as_mut().filter(|document| {
+            document.active.auth.resolved_mode() == AuthMode::Chatgpt
+                && !document.active.auth.is_account_in(expected_account_ids)
+        }) else {
+            return Ok(None);
+        };
+        let allowed = document
+            .other_sessions
+            .iter()
+            .filter_map(|login| login.auth.chatgpt_account_id())
+            .find(|account_id| expected_account_ids.contains(account_id));
+        Ok(allowed.filter(|account_id| document.activate(account_id)))
+    })?;
     Ok(())
 }
 
@@ -2037,6 +2196,24 @@ fn refresh_token_endpoint(provenance: Option<&AccountOAuthProvenance>) -> String
 }
 
 impl AuthDotJson {
+    pub fn chatgpt_account_id(&self) -> Option<String> {
+        self.tokens.as_ref().and_then(|tokens| {
+            tokens
+                .account_id
+                .clone()
+                .or_else(|| tokens.id_token.chatgpt_account_id.clone())
+        })
+    }
+
+    pub(super) fn has_account_id(&self, account_id: &str) -> bool {
+        self.chatgpt_account_id().as_deref() == Some(account_id)
+    }
+
+    fn is_account_in(&self, account_ids: &[String]) -> bool {
+        self.chatgpt_account_id()
+            .is_some_and(|account_id| account_ids.contains(&account_id))
+    }
+
     fn from_external_access_token(
         access_token: &str,
         chatgpt_account_id: &str,
@@ -2198,6 +2375,7 @@ pub struct UnauthorizedRecovery {
     step: UnauthorizedRecoveryStep,
     expected_account_id: Option<String>,
     mode: UnauthorizedRecoveryMode,
+    scoped_auth: Option<CodexAuth>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2229,6 +2407,21 @@ impl UnauthorizedRecovery {
             step,
             expected_account_id,
             mode,
+            scoped_auth: None,
+        }
+    }
+
+    fn for_auth(manager: Arc<AuthManager>, auth: CodexAuth) -> Self {
+        if manager.has_external_auth() {
+            return Self::new(manager);
+        }
+        let expected_account_id = auth.get_account_id();
+        Self {
+            manager,
+            step: UnauthorizedRecoveryStep::Reload,
+            expected_account_id,
+            mode: UnauthorizedRecoveryMode::Managed,
+            scoped_auth: Some(auth),
         }
     }
 
@@ -2237,12 +2430,17 @@ impl UnauthorizedRecovery {
             return !matches!(self.step, UnauthorizedRecoveryStep::Done);
         }
 
-        if !self
-            .manager
-            .auth_cached()
+        let supports_recovery = self
+            .scoped_auth
             .as_ref()
             .is_some_and(CodexAuth::supports_unauthorized_recovery)
-        {
+            || (self.scoped_auth.is_none()
+                && self
+                    .manager
+                    .auth_cached()
+                    .as_ref()
+                    .is_some_and(CodexAuth::supports_unauthorized_recovery));
+        if !supports_recovery {
             return false;
         }
 
@@ -2317,6 +2515,29 @@ impl UnauthorizedRecovery {
 
         match self.step {
             UnauthorizedRecoveryStep::Reload => {
+                if let (Some(account_id), Some(previous_auth)) = (
+                    self.expected_account_id.as_deref(),
+                    self.scoped_auth.as_ref(),
+                ) {
+                    let reloaded = self
+                        .manager
+                        .reload_chatgpt_account_auth(account_id)
+                        .await
+                        .map_err(RefreshTokenError::Transient)?
+                        .ok_or_else(|| {
+                            RefreshTokenError::Permanent(RefreshTokenFailedError::new(
+                                RefreshTokenFailedReason::Other,
+                                format!("ChatGPT account `{account_id}` is no longer available"),
+                            ))
+                        })?;
+                    let changed =
+                        !AuthManager::auths_equal_for_refresh(Some(previous_auth), Some(&reloaded));
+                    self.scoped_auth = Some(reloaded);
+                    self.step = UnauthorizedRecoveryStep::RefreshToken;
+                    return Ok(UnauthorizedRecoveryStepResult {
+                        auth_state_changed: Some(changed),
+                    });
+                }
                 match self
                     .manager
                     .reload_if_account_id_matches(self.expected_account_id.as_deref())
@@ -2344,9 +2565,24 @@ impl UnauthorizedRecovery {
                 }
             }
             UnauthorizedRecoveryStep::RefreshToken => {
-                self.manager
-                    .refresh_token_from_authority_with_reason(RefreshReason::UnauthorizedRecovery)
-                    .await?;
+                if let Some(account_id) = self
+                    .scoped_auth
+                    .as_ref()
+                    .and_then(CodexAuth::get_account_id)
+                {
+                    self.manager
+                        .refresh_chatgpt_account_from_authority(
+                            &account_id,
+                            RefreshReason::UnauthorizedRecovery,
+                        )
+                        .await?;
+                } else {
+                    self.manager
+                        .refresh_token_from_authority_with_reason(
+                            RefreshReason::UnauthorizedRecovery,
+                        )
+                        .await?;
+                }
                 self.step = UnauthorizedRecoveryStep::Done;
                 return Ok(UnauthorizedRecoveryStepResult {
                     auth_state_changed: Some(true),
@@ -2383,6 +2619,8 @@ pub struct AuthManager {
     auth_change_tx: watch::Sender<u64>,
     auth_change_state_tx: watch::Sender<AuthChangeState>,
     workspace_routing_resolver: OnceLock<Weak<dyn WorkspaceRoutingResolver>>,
+    active_account_change_tx: watch::Sender<u64>,
+    manual_account_selection: RwLock<ManualAccountSelection>,
     enable_codex_api_key_env: bool,
     auth_credentials_store_mode: AuthCredentialsStoreMode,
     keyring_backend_kind: AuthKeyringBackendKind,
@@ -2391,6 +2629,7 @@ pub struct AuthManager {
     managed_auth_policy: ManagedAuthPolicy,
     chatgpt_base_url: Option<String>,
     agent_identity_authapi_base_url: Option<String>,
+    account_selection_lock: Semaphore,
     refresh_lock: Arc<Semaphore>,
     // Writers hold refresh_lock; cancellation retains the attempted generation.
     unsettled_chatgpt_refresh: Mutex<Option<TokenData>>,
@@ -2556,12 +2795,15 @@ impl AuthManager {
         let agent_identity_authapi_base_url =
             agent_identity_authapi_base_url(chatgpt_base_url.as_deref()).ok();
         let (auth_change_tx, _auth_change_rx) = watch::channel(0);
+        let (active_account_change_tx, _active_account_change_rx) = watch::channel(0);
         Self {
             codex_home,
             inner: RwLock::new(CachedAuth::new(managed_auth)),
             auth_change_tx,
             auth_change_state_tx: watch::channel(AuthChangeState::default()).0,
             workspace_routing_resolver: OnceLock::new(),
+            active_account_change_tx,
+            manual_account_selection: RwLock::new(ManualAccountSelection::default()),
             enable_codex_api_key_env,
             auth_credentials_store_mode,
             keyring_backend_kind,
@@ -2570,6 +2812,7 @@ impl AuthManager {
             managed_auth_policy,
             chatgpt_base_url,
             agent_identity_authapi_base_url,
+            account_selection_lock: Semaphore::new(/*permits*/ 1),
             refresh_lock: Arc::new(Semaphore::new(/*permits*/ 1)),
             unsettled_chatgpt_refresh: Mutex::new(None),
             agent_identity_lock: Semaphore::new(/*permits*/ 1),
@@ -2632,6 +2875,7 @@ impl AuthManager {
     ) -> Arc<Self> {
         let cached = CachedAuth::new(auth);
         let (auth_change_tx, _auth_change_rx) = watch::channel(0);
+        let (active_account_change_tx, _active_account_change_rx) = watch::channel(0);
 
         Arc::new(Self {
             codex_home: runtime.codex_home,
@@ -2639,6 +2883,8 @@ impl AuthManager {
             auth_change_tx,
             auth_change_state_tx: watch::channel(AuthChangeState::default()).0,
             workspace_routing_resolver: OnceLock::new(),
+            active_account_change_tx,
+            manual_account_selection: RwLock::new(ManualAccountSelection::default()),
             enable_codex_api_key_env: false,
             auth_credentials_store_mode: if external_auth.is_some() {
                 AuthCredentialsStoreMode::Ephemeral
@@ -2651,6 +2897,7 @@ impl AuthManager {
             managed_auth_policy: ManagedAuthPolicy::default(),
             chatgpt_base_url: None,
             agent_identity_authapi_base_url: default_agent_identity_authapi_base_url(),
+            account_selection_lock: Semaphore::new(/*permits*/ 1),
             refresh_lock: Arc::new(Semaphore::new(/*permits*/ 1)),
             unsettled_chatgpt_refresh: Mutex::new(None),
             agent_identity_lock: Semaphore::new(/*permits*/ 1),
@@ -2667,12 +2914,15 @@ impl AuthManager {
     pub fn from_auth_for_testing_with_home(auth: CodexAuth, codex_home: PathBuf) -> Arc<Self> {
         let cached = CachedAuth::new(Some(auth));
         let (auth_change_tx, _auth_change_rx) = watch::channel(0);
+        let (active_account_change_tx, _active_account_change_rx) = watch::channel(0);
         Arc::new(Self {
             codex_home,
             inner: RwLock::new(cached),
             auth_change_tx,
             auth_change_state_tx: watch::channel(AuthChangeState::default()).0,
             workspace_routing_resolver: OnceLock::new(),
+            active_account_change_tx,
+            manual_account_selection: RwLock::new(ManualAccountSelection::default()),
             enable_codex_api_key_env: false,
             auth_credentials_store_mode: AuthCredentialsStoreMode::File,
             keyring_backend_kind: AuthKeyringBackendKind::default(),
@@ -2681,6 +2931,7 @@ impl AuthManager {
             managed_auth_policy: ManagedAuthPolicy::default(),
             chatgpt_base_url: None,
             agent_identity_authapi_base_url: default_agent_identity_authapi_base_url(),
+            account_selection_lock: Semaphore::new(/*permits*/ 1),
             refresh_lock: Arc::new(Semaphore::new(/*permits*/ 1)),
             unsettled_chatgpt_refresh: Mutex::new(None),
             agent_identity_lock: Semaphore::new(/*permits*/ 1),
@@ -2696,17 +2947,21 @@ impl AuthManager {
     /// Create an AuthManager with a specific CodexAuth and Agent Identity AuthAPI base URL, for testing only.
     #[doc(hidden)]
     pub fn from_auth_for_testing_with_agent_identity_authapi_base_url(
+        codex_home: PathBuf,
         auth: CodexAuth,
         agent_identity_authapi_base_url: String,
     ) -> Arc<Self> {
         let cached = CachedAuth::new(Some(auth));
         let (auth_change_tx, _auth_change_rx) = watch::channel(0);
+        let (active_account_change_tx, _active_account_change_rx) = watch::channel(0);
         Arc::new(Self {
-            codex_home: PathBuf::from("non-existent"),
+            codex_home,
             inner: RwLock::new(cached),
             auth_change_tx,
             auth_change_state_tx: watch::channel(AuthChangeState::default()).0,
             workspace_routing_resolver: OnceLock::new(),
+            active_account_change_tx,
+            manual_account_selection: RwLock::new(ManualAccountSelection::default()),
             enable_codex_api_key_env: false,
             auth_credentials_store_mode: AuthCredentialsStoreMode::File,
             keyring_backend_kind: AuthKeyringBackendKind::default(),
@@ -2719,6 +2974,7 @@ impl AuthManager {
                     .trim_end_matches('/')
                     .to_string(),
             ),
+            account_selection_lock: Semaphore::new(/*permits*/ 1),
             refresh_lock: Arc::new(Semaphore::new(/*permits*/ 1)),
             unsettled_chatgpt_refresh: Mutex::new(None),
             agent_identity_lock: Semaphore::new(/*permits*/ 1),
@@ -2742,12 +2998,15 @@ impl AuthManager {
         env: HashMap<String, OsString>,
     ) -> Arc<Self> {
         let (auth_change_tx, _auth_change_rx) = watch::channel(0);
+        let (active_account_change_tx, _active_account_change_rx) = watch::channel(0);
         Arc::new(Self {
             codex_home: PathBuf::from("non-existent"),
             inner: RwLock::new(CachedAuth::new(/*auth*/ None)),
             auth_change_tx,
             auth_change_state_tx: watch::channel(AuthChangeState::default()).0,
             workspace_routing_resolver: OnceLock::new(),
+            active_account_change_tx,
+            manual_account_selection: RwLock::new(ManualAccountSelection::default()),
             enable_codex_api_key_env: false,
             auth_credentials_store_mode: AuthCredentialsStoreMode::File,
             keyring_backend_kind: AuthKeyringBackendKind::default(),
@@ -2756,6 +3015,7 @@ impl AuthManager {
             managed_auth_policy: ManagedAuthPolicy::default(),
             chatgpt_base_url: None,
             agent_identity_authapi_base_url: default_agent_identity_authapi_base_url(),
+            account_selection_lock: Semaphore::new(/*permits*/ 1),
             refresh_lock: Arc::new(Semaphore::new(/*permits*/ 1)),
             unsettled_chatgpt_refresh: Mutex::new(None),
             agent_identity_lock: Semaphore::new(/*permits*/ 1),
@@ -2882,6 +3142,29 @@ impl AuthManager {
         let Some(auth) = self.auth().await else {
             return Ok(None);
         };
+        self.agent_identity_auth_for_resolved_auth(auth, policy, session_source)
+            .await
+    }
+
+    pub async fn agent_identity_auth_for_chatgpt_account(
+        &self,
+        account_id: &str,
+        policy: AgentIdentityAuthPolicy,
+        session_source: SessionSource,
+    ) -> std::io::Result<Option<AgentIdentityAuth>> {
+        let Some(auth) = self.auth_for_chatgpt_account(account_id).await? else {
+            return Ok(None);
+        };
+        self.agent_identity_auth_for_resolved_auth(auth, policy, session_source)
+            .await
+    }
+
+    async fn agent_identity_auth_for_resolved_auth(
+        &self,
+        auth: CodexAuth,
+        policy: AgentIdentityAuthPolicy,
+        session_source: SessionSource,
+    ) -> std::io::Result<Option<AgentIdentityAuth>> {
         if policy == AgentIdentityAuthPolicy::ChatGptAuth && matches!(auth, CodexAuth::Chatgpt(_)) {
             let _bootstrap_permit = self
                 .agent_identity_lock
@@ -3491,6 +3774,14 @@ impl AuthManager {
         )
     }
 
+    fn is_chatgpt_account_eligible(&self, account_id: &str) -> bool {
+        self.is_login_method_allowed(ForcedLoginMethod::Chatgpt)
+            && self
+                .effective_chatgpt_workspaces()
+                .as_ref()
+                .is_none_or(|allowed| allowed.iter().any(|allowed_id| allowed_id == account_id))
+    }
+
     /// Returns the login methods permitted by the current effective authentication policy.
     pub fn allowed_login_methods(&self) -> Vec<ForcedLoginMethod> {
         self.managed_auth_policy.allowed_login_methods(
@@ -3660,6 +3951,13 @@ impl AuthManager {
         UnauthorizedRecovery::new(Arc::clone(self))
     }
 
+    pub fn unauthorized_recovery_for_auth(
+        self: &Arc<Self>,
+        auth: CodexAuth,
+    ) -> UnauthorizedRecovery {
+        UnauthorizedRecovery::for_auth(Arc::clone(self), auth)
+    }
+
     fn external_auth_provider(&self) -> Option<Arc<dyn ExternalAuth>> {
         self.external_auth
             .read()
@@ -3772,6 +4070,36 @@ impl AuthManager {
             ))
         })?;
         self.refresh_token_from_authority_impl(reason).await
+    }
+
+    async fn refresh_chatgpt_account_from_authority(
+        &self,
+        account_id: &str,
+        reason: RefreshReason,
+    ) -> Result<(), RefreshTokenError> {
+        let _refresh_guard = self.refresh_lock.acquire().await.map_err(|_| {
+            RefreshTokenError::Permanent(RefreshTokenFailedError::new(
+                RefreshTokenFailedReason::Other,
+                REFRESH_TOKEN_UNKNOWN_MESSAGE.to_string(),
+            ))
+        })?;
+        let auth = self
+            .load_chatgpt_account_auth(account_id)
+            .await
+            .map_err(RefreshTokenError::Transient)?
+            .ok_or_else(|| {
+                RefreshTokenError::Permanent(RefreshTokenFailedError::new(
+                    RefreshTokenFailedReason::Other,
+                    format!("ChatGPT account `{account_id}` is no longer available"),
+                ))
+            })?;
+        let CodexAuth::Chatgpt(chatgpt_auth) = auth else {
+            return Ok(());
+        };
+        let token_data = chatgpt_auth.current_token_data().ok_or_else(|| {
+            RefreshTokenError::Transient(std::io::Error::other("Token data is not available."))
+        })?;
+        Box::pin(self.refresh_and_persist_chatgpt_token(&chatgpt_auth, token_data, reason)).await
     }
 
     async fn refresh_token_from_authority_impl(
@@ -3905,6 +4233,16 @@ impl AuthManager {
     pub fn current_auth_uses_codex_backend(&self) -> bool {
         self.get_api_auth_mode()
             .is_some_and(AuthMode::uses_codex_backend)
+    }
+
+    pub fn has_multiple_chatgpt_accounts(&self) -> bool {
+        self.chatgpt_accounts().is_ok_and(|accounts| {
+            accounts
+                .iter()
+                .filter(|account| account.is_eligible)
+                .count()
+                > 1
+        })
     }
 
     fn proactive_refresh_reason(auth: &CodexAuth) -> Option<RefreshReason> {
