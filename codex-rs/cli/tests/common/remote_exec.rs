@@ -109,7 +109,7 @@ impl RemoteExecFixture {
     pub fn caller_command(&self) -> Command {
         let mut command = Command::new(&self.codex);
         command
-            .env("CODEX_HOME", self.caller_home.path())
+            .env("BETTER_CODEX_HOME", self.caller_home.path())
             .current_dir(self.caller_home.path())
             .kill_on_drop(true);
         command

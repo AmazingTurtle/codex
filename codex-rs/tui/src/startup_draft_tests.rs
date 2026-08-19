@@ -312,12 +312,7 @@ fn ssh_fallback_renders_inline_startup() {
             "prefer_inline_screen={prefer_inline_screen}, owned={owned}\n{frame}"
         ));
     }
-    insta::assert_snapshot!(
-        "ssh_startup",
-        frames
-            .join("\n---\n")
-            .replace(crate::version::CODEX_CLI_VERSION, "<VERSION>")
-    );
+    insta::assert_snapshot!("ssh_startup", frames.join("\n---\n"));
 }
 
 #[tokio::test]
@@ -972,7 +967,7 @@ async fn startup_draft_waits_for_onboarding_before_accepting_input() {
         codex_home.path(),
         Ok(system_config_path),
         || Ok(false),
-        |name| (name == "CODEX_HOME").then(|| codex_home.path().as_os_str().to_os_string()),
+        |name| (name == "BETTER_CODEX_HOME").then(|| codex_home.path().as_os_str().to_os_string()),
     ) {
         StartupDraftInitialScreen::Onboarding
     } else {

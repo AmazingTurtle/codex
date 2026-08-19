@@ -77,7 +77,7 @@ async fn rejected_refresh_requires_reauthentication_after_runtime_rebuild() -> a
     }))?;
     let credential_name = server_config.oauth_credential_name(server_name);
     let home = Arc::new(tempfile::tempdir()?);
-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", home.path().as_os_str());
+    let _codex_home_guard = EnvVarGuard::set("BETTER_CODEX_HOME", home.path().as_os_str());
     write_fallback_oauth_tokens(
         credential_name.as_ref(),
         &server_url,
@@ -286,7 +286,7 @@ async fn oauth_mode_refresh_replaces_the_live_connection(
         "environment_id": DEFAULT_MCP_SERVER_ENVIRONMENT_ID,
     }))?;
     let home = Arc::new(tempfile::tempdir()?);
-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", home.path().as_os_str());
+    let _codex_home_guard = EnvVarGuard::set("BETTER_CODEX_HOME", home.path().as_os_str());
     write_fallback_oauth_tokens(
         server_config.oauth_credential_name(server_name).as_ref(),
         &server_url,
@@ -381,7 +381,7 @@ async fn disabled_oauth_store_uses_host_headers_on_connect_and_reconnect() -> an
                 "--nocapture",
             ])
             .env(CHILD, "1")
-            .env("CODEX_HOME", home.path())
+            .env("BETTER_CODEX_HOME", home.path())
             .status()
             .await?;
         assert!(
@@ -407,7 +407,7 @@ async fn disabled_oauth_store_uses_host_headers_on_connect_and_reconnect() -> an
     };
     let initial = server_with_header("initial")?;
     let refreshed = server_with_header("refreshed")?;
-    let home = std::path::PathBuf::from(std::env::var_os("CODEX_HOME").unwrap());
+    let home = std::path::PathBuf::from(std::env::var_os("BETTER_CODEX_HOME").unwrap());
     assert!(!home.join(".credentials.json").try_exists()?);
     let locks = home.join("mcp-oauth-locks");
     assert!(!locks.try_exists()?);

@@ -149,7 +149,7 @@ async fn elevated_local_tui_uses_embedded_without_starting_daemon() -> Result<()
     let home = tempfile::tempdir()?;
     for operation in ["start", "restart"] {
         let output = Command::new(&codex)
-            .env("CODEX_HOME", home.path())
+            .env("BETTER_CODEX_HOME", home.path())
             .args(["app-server", "daemon", operation])
             .output()?;
         ensure!(
@@ -222,7 +222,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
     #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
     anyhow::ensure!(
         Command::new(&codex)
-            .env("CODEX_HOME", home.path())
+            .env("BETTER_CODEX_HOME", home.path())
             .arg("--version")
             .output()?
             .status
@@ -337,20 +337,19 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
     ] {
         env.remove(key);
     }
-    // Keep the restore case on the default home, including a symlinked ~/.codex.
+    // Keep the restore case on the default home, including a symlinked ~/.better-codex.
     #[cfg(unix)]
     let user_home = tempfile::tempdir()?;
     #[cfg(unix)]
     if command == "restore" {
-        std::os::unix::fs::symlink(home.path(), user_home.path().join(".codex"))?;
+        std::os::unix::fs::symlink(home.path(), user_home.path().join(".better-codex"))?;
         env.insert("HOME".into(), user_home.path().display().to_string());
         // A project first on PATH must not redirect the absolute resume command.
         let path = env.entry("PATH".into()).or_default();
         *path = format!("{}:{path}", workspace_path.display());
     }
-    env.insert("CODEX_HOME".into(), home.path().display().to_string());
     env.insert(
-        "CODEX_SQLITE_HOME".into(),
+        "BETTER_CODEX_HOME".into(),
         home.path().display().to_string(),
     );
     env.insert("TERM".into(), "xterm-256color".into());

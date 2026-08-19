@@ -77,8 +77,7 @@ required = true"#
             .write(home.path())?;
         let result = assert_cmd::Command::new(&codex)
             .current_dir(home.path())
-            .env("CODEX_HOME", home.path())
-            .env("CODEX_SQLITE_HOME", home.path())
+            .env("BETTER_CODEX_HOME", home.path())
             .env("CODEX_API_KEY", "dummy")
             .env_remove("CODEX_ACCESS_TOKEN")
             .env("TOKIO_WORKER_THREADS", "2")

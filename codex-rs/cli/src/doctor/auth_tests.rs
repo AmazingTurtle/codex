@@ -43,7 +43,7 @@ async fn auth_check_reports_authenticated_workload_identity_without_stored_crede
         },
     );
     insta::assert_snapshot!(rendered, @r"
-    Codex Doctor v1.2.3
+    Better Codex Doctor v1.2.3
 
     Configuration
       ✓ auth         authenticated using workload identity

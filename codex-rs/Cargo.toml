@@ -101,6 +101,7 @@ members = [
     "network-proxy",
     "ollama",
     "process-hardening",
+    "product-info",
     "realtime-webrtc",
     "voice-host",
     "protocol",
@@ -296,6 +297,7 @@ codex-plugin-archive-verification = { path = "plugin-archive-verification" }
 codex-plugin-materialization = { path = "plugin-materialization" }
 codex-model-provider = { path = "model-provider" }
 codex-process-hardening = { path = "process-hardening" }
+codex-product-info = { path = "product-info" }
 codex-protocol = { path = "protocol" }
 codex-protocol-test-support = { path = "protocol/tests/support" }
 codex-prompts = { path = "prompts" }

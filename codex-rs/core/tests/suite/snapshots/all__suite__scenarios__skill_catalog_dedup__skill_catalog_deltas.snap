@@ -16,8 +16,8 @@ Settings:
   text: {"verbosity":"low"}
   tool_choice: "auto"
 -- request 1 (turn) --
-00:additional_tools/developer (3; hash=201f29b5f1f92e3f):
-        - namespace/functions; hash=7611e06869d676cc
+00:additional_tools/developer (3; hash=9b1c13e4f66d315c):
+        - namespace/functions; hash=9afb0472f48d3985
           - custom/exec
           - function/wait
           - function/request_user_input_async
@@ -62,7 +62,7 @@ Settings:
         - imagegen: Generate or edit raster images when the task benefits from AI-created bitmap visuals such as...ctly in HTML/CSS/canvas. (file: r1/imagegen/SKILL.md) [hash=dcccaed407aafb03]
         - openai-docs: API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip...upplied text or data. (file: r1/openai-docs/SKILL.md) [hash=8ba7f79795ddc1cb]
         - skill-creator: Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources. (file: r1/skill-creator/SKILL.md)
-        - skill-installer: Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo pat...g private repos). (file: r1/skill-installer/SKILL.md) [hash=80e87da510d34d88]
+        - skill-installer: Install Codex skills into $BETTER_CODEX_HOME/skills from a curated list or a GitHub r...g private repos). (file: r1/skill-installer/SKILL.md) [hash=16db0edc0deac255]
         - browser-testing: Run browser tests for web applications. (file: r0/browser-testing/SKILL.md)
         - code-review: Review code changes for correctness. (file: r0/code-review/SKILL.md)
         - release-notes: Draft release notes from recent commits. (file: r0/release-notes/SKILL.md)
@@ -148,8 +148,8 @@ Settings:
 ## Window 2 (after request 7: input diverged at item 02)
 Settings: same as window 1
 -- request 8 (turn) --
-00:additional_tools/developer (3; hash=201f29b5f1f92e3f):
-        - namespace/functions; hash=7611e06869d676cc
+00:additional_tools/developer (3; hash=9b1c13e4f66d315c):
+        - namespace/functions; hash=9afb0472f48d3985
           - custom/exec
           - function/wait
           - function/request_user_input_async
@@ -204,7 +204,7 @@ Settings: same as window 1
         - imagegen: Generate or edit raster images when the task benefits from AI-created bitmap visuals such as...ctly in HTML/CSS/canvas. (file: r1/imagegen/SKILL.md) [hash=dcccaed407aafb03]
         - openai-docs: API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip...upplied text or data. (file: r1/openai-docs/SKILL.md) [hash=8ba7f79795ddc1cb]
         - skill-creator: Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources. (file: r1/skill-creator/SKILL.md)
-        - skill-installer: Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo pat...g private repos). (file: r1/skill-installer/SKILL.md) [hash=80e87da510d34d88]
+        - skill-installer: Install Codex skills into $BETTER_CODEX_HOME/skills from a curated list or a GitHub r...g private repos). (file: r1/skill-installer/SKILL.md) [hash=16db0edc0deac255]
         - code-review: Review code changes for correctness. (file: r0/code-review/SKILL.md)
         - incident-summary: Summarize incidents and follow-up actions. (file: r0/incident-summary/SKILL.md)
         - release-notes: Draft release notes grouped by feature and bug fix. (file: r0/release-notes/SKILL.md)
@@ -271,8 +271,8 @@ Settings: same as window 1
 ## Window 3 (after request 11: input diverged at item 07)
 Settings: same as window 1
 -- request 12 (turn) --
-00:additional_tools/developer (3; hash=201f29b5f1f92e3f):
-        - namespace/functions; hash=7611e06869d676cc
+00:additional_tools/developer (3; hash=9b1c13e4f66d315c):
+        - namespace/functions; hash=9afb0472f48d3985
           - custom/exec
           - function/wait
           - function/request_user_input_async
@@ -400,8 +400,8 @@ Settings: same as window 1
 ## Window 4 (after request 18: input diverged at item 10)
 Settings: same as window 1
 -- request 19 (turn) --
-00:additional_tools/developer (3; hash=201f29b5f1f92e3f):
-        - namespace/functions; hash=7611e06869d676cc
+00:additional_tools/developer (3; hash=9b1c13e4f66d315c):
+        - namespace/functions; hash=9afb0472f48d3985
           - custom/exec
           - function/wait
           - function/request_user_input_async
@@ -474,7 +474,7 @@ Settings: same as window 1
         - imagegen: Generate or edit raster images (file: r1/imagegen/SKILL.md)
         - openai-docs: API first-timers, Codex/Work Q&A (file: r1/openai-docs/SKILL.md)
         - skill-creator: Create or update a Codex skill w (file: r1/skill-creator/SKILL.md)
-        - skill-installer: Install Codex skills into $C (file: r1/skill-installer/SKILL.md)
+        - skill-installer: Install Codex skills into $B (file: r1/skill-installer/SKILL.md)
         - documentation: Write project documentation. (file: r0/documentation/SKILL.md)
         </skills_instructions>
     [02] <permissions instructions>

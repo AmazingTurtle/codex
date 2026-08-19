@@ -277,7 +277,7 @@ fn windows_sandbox_cli_preserves_managed_deny_reads_across_launches() -> anyhow:
     for launch in 1..=2 {
         let output = Command::new(&codex)
             .current_dir(&work)
-            .env("CODEX_HOME", codex_home.path())
+            .env("BETTER_CODEX_HOME", codex_home.path())
             .env("CODEX_WINDOWS_ALLOWED_TEXT", &allowed_text)
             .env("CODEX_WINDOWS_DENIED_TEXT", &denied_text)
             .env("CODEX_WINDOWS_ALLOWED_MODULE", &allowed_module)
@@ -332,7 +332,7 @@ enabled = false
     // Keep the background helper busy for the entire launch, without a timing dependency.
     let output = Command::new("powershell.exe")
         .current_dir(root.join("work"))
-        .env("CODEX_HOME", home.path())
+        .env("BETTER_CODEX_HOME", home.path())
         .env("USERPROFILE", root.join("profile"))
         .env("TEST_CODEX", codex)
         .env("PATHEXT", ".COM;.EXE;.BAT;.CMD")
@@ -416,7 +416,7 @@ async fn windows_elevated_setup_rejects_default_root_deny() -> anyhow::Result<()
 async fn windows_restricted_token_rejects_exact_and_glob_deny_read_policy() -> anyhow::Result<()> {
     let codex_home =
         codex_home_for_windows_sandbox_test("windows-restricted-token-deny-read-codex-home")?;
-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
+    let _codex_home_guard = EnvVarGuard::set("BETTER_CODEX_HOME", codex_home.path().as_os_str());
     let workspace = TempDir::new()?;
     let cwd = dunce::canonicalize(workspace.path())?.abs();
     let secret = cwd.join("secret.env");
@@ -504,7 +504,7 @@ async fn windows_elevated_temp_only_core_and_direct_spawn_enforce_carveouts() ->
 {
     let _account_guard = WindowsSandboxAccountTestGuard::acquire()?;
     let codex_home = codex_home_for_windows_sandbox_test("windows-temp-only-child-codex-home")?;
-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
+    let _codex_home_guard = EnvVarGuard::set("BETTER_CODEX_HOME", codex_home.path().as_os_str());
     stage_windows_sandbox_helpers()?;
     let fixture = TempDir::new()?;
     let root = dunce::canonicalize(fixture.path())?;
@@ -685,7 +685,7 @@ async fn windows_elevated_does_not_create_missing_workspace_metadata() -> anyhow
     let _account_guard = WindowsSandboxAccountTestGuard::acquire()?;
     let codex_home =
         codex_home_for_windows_sandbox_test("windows-elevated-missing-metadata-codex-home")?;
-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
+    let _codex_home_guard = EnvVarGuard::set("BETTER_CODEX_HOME", codex_home.path().as_os_str());
     stage_windows_sandbox_helpers()?;
     let user_profile = dirs::home_dir().context("resolve user profile")?;
     let workspace = TempDir::new_in(&user_profile)?;
@@ -823,7 +823,7 @@ $rules = foreach ($name in @('codex_sandbox_offline_block_inbound', 'codex_sandb
 async fn windows_elevated_enforces_deny_read_and_protects_setup_marker() -> anyhow::Result<()> {
     let _account_guard = WindowsSandboxAccountTestGuard::acquire()?;
     let codex_home = codex_home_for_windows_sandbox_test("windows-elevated-deny-read-codex-home")?;
-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
+    let _codex_home_guard = EnvVarGuard::set("BETTER_CODEX_HOME", codex_home.path().as_os_str());
     stage_windows_sandbox_helpers()?;
     let workspace = TempDir::new()?;
     let cwd = dunce::canonicalize(workspace.path())?.abs();
@@ -966,7 +966,7 @@ async fn windows_elevated_powershell_preserves_relative_paths() -> anyhow::Resul
     let codex_home = codex_home_for_windows_sandbox_test(
         "windows-elevated-powershell-relative-paths-codex-home",
     )?;
-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
+    let _codex_home_guard = EnvVarGuard::set("BETTER_CODEX_HOME", codex_home.path().as_os_str());
     stage_windows_sandbox_helpers()?;
     // The refresh caller must own the helper directory after provisioning protects its DACL.
     std::fs::create_dir_all(codex_windows_sandbox::sandbox_bin_dir(codex_home.path()))?;
@@ -1093,7 +1093,7 @@ async fn windows_elevated_unified_exec_enforces_large_recursive_deny_reads() -> 
     let _account_guard = WindowsSandboxAccountTestGuard::acquire()?;
     let codex_home =
         codex_home_for_windows_sandbox_test("windows-elevated-tool-runtime-deny-read-codex-home")?;
-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
+    let _codex_home_guard = EnvVarGuard::set("BETTER_CODEX_HOME", codex_home.path().as_os_str());
     stage_windows_sandbox_helpers()?;
 
     let configured_codex_home = dunce::canonicalize(codex_home.path())?.abs();
@@ -1365,7 +1365,7 @@ async fn windows_elevated_approved_git_pull_preserves_deny_read() -> anyhow::Res
 
     let _account_guard = WindowsSandboxAccountTestGuard::acquire()?;
     let codex_home = codex_home_for_windows_sandbox_test("windows-elevated-git-pull-deny-read")?;
-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
+    let _codex_home_guard = EnvVarGuard::set("BETTER_CODEX_HOME", codex_home.path().as_os_str());
     stage_windows_sandbox_helpers()?;
     let home = dunce::canonicalize(codex_home.path())?.abs();
     let builder = test_codex()

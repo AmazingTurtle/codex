@@ -40,7 +40,7 @@ async fn registration_bearer_rejects_plaintext_remote_registry() -> anyhow::Resu
             "test",
             "--registration-bearer-stdin",
         ])
-        .env("CODEX_HOME", home.path())
+        .env("BETTER_CODEX_HOME", home.path())
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
@@ -102,7 +102,7 @@ async fn registration_uses_its_bearer_before_and_after_desktop_sign_in() -> anyh
             .args(["--remote", &registry.uri(), "--environment-id", "test"])
             .arg("--registration-bearer-stdin")
             .stdin(Stdio::piped())
-            .env("CODEX_HOME", home.path())
+            .env("BETTER_CODEX_HOME", home.path())
             .kill_on_drop(true)
             .spawn()?;
         server
@@ -134,7 +134,7 @@ async fn standalone_initializes_reports_version_and_runs_helpers() -> anyhow::Re
         .map_err(|()| anyhow::anyhow!("file URI"))?;
     let version = tokio::process::Command::from(background_command(&binary))
         .arg("--version")
-        .env("CODEX_HOME", directory.path())
+        .env("BETTER_CODEX_HOME", directory.path())
         .output()
         .await?;
     assert!(version.status.success(), "{version:?}");
@@ -178,7 +178,7 @@ async fn standalone_initializes_reports_version_and_runs_helpers() -> anyhow::Re
         let mut child = tokio::process::Command::from(background_command(&binary))
             .args(["--listen", "stdio"])
             .current_dir(directory.path())
-            .env("CODEX_HOME", directory.path())
+            .env("BETTER_CODEX_HOME", directory.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -194,7 +194,8 @@ async fn standalone_initializes_reports_version_and_runs_helpers() -> anyhow::Re
         assert_eq!(response["id"], 1);
         assert!(response["result"]["sessionId"].is_string(), "{response}");
         let environment = response["result"]["environmentInfo"].clone();
-        assert_eq!(environment["executorVersion"], env!("CARGO_PKG_VERSION"));
+        // Cargo executables have no package manifest; their runtime release version is 0.0.0.
+        assert_eq!(environment["executorVersion"], "0.0.0");
         let initialized = json!({"method": "initialized", "params": {}});
         let info = json!({"id": 2, "method": "environment/info", "params": {}});
         stdin

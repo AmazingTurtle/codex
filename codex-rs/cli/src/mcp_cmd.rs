@@ -1,3 +1,4 @@
+use codex_product_info::CLI_NAME;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -99,7 +100,7 @@ pub struct GetArgs {
 }
 
 #[derive(Debug, clap::Parser)]
-#[command(override_usage = "codex mcp add [OPTIONS] <NAME> (--url <URL> | -- <COMMAND>...)")]
+#[command(override_usage = format!("{CLI_NAME} mcp add [OPTIONS] <NAME> (--url <URL> | -- <COMMAND>...)"))]
 pub struct AddArgs {
     /// Name for the MCP server configuration.
     pub name: String,
@@ -515,7 +516,7 @@ async fn run_remove(config_overrides: &CliConfigOverrides, remove_args: RemoveAr
 
     validate_server_name(&name)?;
 
-    let codex_home = find_codex_home().context("failed to resolve CODEX_HOME")?;
+    let codex_home = find_codex_home().context("failed to resolve BETTER_CODEX_HOME")?;
     let removed = ConfigEditsBuilder::new(&codex_home)
         .remove_mcp_server(&name)
         .apply_and_report_change()
@@ -766,7 +767,9 @@ async fn run_list(config: &Config, list_args: ListArgs) -> Result<()> {
     }
 
     if entries.is_empty() {
-        println!("No MCP servers configured yet. Try `codex mcp add my-tool -- my-command`.");
+        println!(
+            "No MCP servers configured yet. Try `better-codex mcp add my-tool -- my-command`."
+        );
         return Ok(());
     }
 
@@ -1146,9 +1149,9 @@ async fn run_get(config: &Config, get_args: GetArgs) -> Result<()> {
             .is_some()
     {
         println!("  profile settings: {}", file.as_path().display());
-        println!("  removal scope: `codex mcp remove` only edits the global config.");
+        println!("  removal scope: `{CLI_NAME} mcp remove` only edits the global config.");
     } else {
-        println!("  remove: codex mcp remove {}", get_args.name);
+        println!("  remove: {CLI_NAME} mcp remove {}", get_args.name);
     }
 
     Ok(())

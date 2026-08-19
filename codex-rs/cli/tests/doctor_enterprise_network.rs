@@ -21,6 +21,12 @@ use wiremock::ResponseTemplate;
 use wiremock::matchers::method;
 use wiremock::matchers::path;
 
+fn normalize_doctor_version(stdout: String) -> String {
+    let version = format!("Better Codex Doctor v{}", env!("CARGO_PKG_VERSION"));
+    assert!(stdout.starts_with(&version), "{stdout}");
+    stdout.replacen(&version, "Better Codex Doctor v0.0.0", 1)
+}
+
 async fn local_provider() -> Result<(MockServer, TempDir)> {
     let server = MockServer::start().await;
     for (request_method, request_path, status) in
@@ -47,7 +53,7 @@ fn local_command(home: &TempDir) -> Result<Command> {
     let mut command = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
     command
         .current_dir(home.path())
-        .env("CODEX_HOME", home.path())
+        .env("BETTER_CODEX_HOME", home.path())
         .env("NO_PROXY", "127.0.0.1,localhost")
         .env("no_proxy", "127.0.0.1,localhost")
         .stdin(Stdio::null());
@@ -218,7 +224,7 @@ async fn network_only_human_output() -> Result<()> {
             "--no-color",
         ])
         .output()?;
-    let stdout = String::from_utf8(output.stdout)?;
+    let stdout = normalize_doctor_version(String::from_utf8(output.stdout)?);
     assert!(output.status.success(), "{stdout}");
     insta::assert_snapshot!("network_only_human_output", stdout);
     Ok(())
@@ -234,7 +240,7 @@ async fn network_only_config_failure_human_output() -> Result<()> {
     let output = local_command(&home)?
         .args(["doctor", "--network-only", "--all", "--ascii", "--no-color"])
         .output()?;
-    let stdout = String::from_utf8(output.stdout)?;
+    let stdout = normalize_doctor_version(String::from_utf8(output.stdout)?);
     assert_eq!(output.status.code(), Some(1));
     assert!(!stdout.contains("sk-config-credential-fixture"));
     // Config loading may canonicalize the directory, rendering may shorten it,
@@ -313,7 +319,7 @@ trust_level = "trusted"
 
         let output = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
             .current_dir(codex_home.path())
-            .env("CODEX_HOME", codex_home.path())
+            .env(codex_product_info::HOME_ENV, codex_home.path())
             .env("NO_PROXY", "127.0.0.1,localhost")
             .env("no_proxy", "127.0.0.1,localhost")
             .env_remove("CODEX_ACCESS_TOKEN")
@@ -391,7 +397,7 @@ async fn invalid_custom_ca_falls_back_to_system_roots() -> Result<()> {
         let mut command = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
         command
             .args(["doctor", "--json"])
-            .env("CODEX_HOME", codex_home.path())
+            .env(codex_product_info::HOME_ENV, codex_home.path())
             .env("CODEX_CA_CERTIFICATE", &certificate)
             .stdin(Stdio::null());
         if let Some(sandbox) = sandbox {
@@ -454,7 +460,7 @@ fn doctor_reports_macos_system_proxy_configuration_and_policy() -> Result<()> {
 fn doctor_report(codex_home: &Path) -> Result<Value> {
     let output = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
         .args(["doctor", "--json"])
-        .env("CODEX_HOME", codex_home)
+        .env(codex_product_info::HOME_ENV, codex_home)
         .stdin(Stdio::null())
         .output()
         .context("failed to run the doctor")?;

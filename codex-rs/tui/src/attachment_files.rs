@@ -12,8 +12,8 @@ pub(crate) async fn create_attachment_dir(
     app_server: &mut AppServerSession,
     codex_home: Option<&AppServerPath>,
 ) -> Result<AppServerPath> {
-    let codex_home =
-        codex_home.context("App server did not report $CODEX_HOME; cannot create attachment")?;
+    let codex_home = codex_home
+        .context("App server did not report $BETTER_CODEX_HOME; cannot create attachment")?;
     let path = codex_home
         .join(ATTACHMENT_DIR)
         .join(Uuid::new_v4().to_string());

@@ -170,7 +170,7 @@ async fn harness_startup_requests_statsig_evaluations() -> Result<()> {
                 .mount_as_scoped(&server)
                 .await;
 
-            command.env("CODEX_HOME", &cwd);
+            command.env("BETTER_CODEX_HOME", &cwd);
             if tui {
                 command.env("TERM", "xterm-256color");
             }

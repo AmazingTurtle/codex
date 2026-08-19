@@ -44,7 +44,7 @@ pub(crate) fn with_border_with_inner_width(
 pub(crate) fn codex_title(version: &str) -> Vec<Span<'static>> {
     vec![
         ">_ ".fg(accent_color()),
-        "OpenAI Codex".bold(),
+        codex_product_info::DISPLAY_NAME.bold(),
         format!(" (v{version})").dim(),
     ]
 }
@@ -406,7 +406,11 @@ impl HistoryCell for SessionHeaderHistoryCell {
 
     fn raw_lines(&self) -> Vec<Line<'static>> {
         let mut lines = vec![
-            Line::from(format!("OpenAI Codex (v{})", self.version)),
+            Line::from(format!(
+                "{} (v{})",
+                codex_product_info::DISPLAY_NAME,
+                self.version
+            )),
             Line::from(format!(
                 "model: {}{}",
                 self.model,
