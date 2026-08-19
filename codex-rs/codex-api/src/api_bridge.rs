@@ -228,6 +228,19 @@ fn map_api_error_details(err: ApiError) -> CodexErr {
                         .contains("The image data you provided does not represent a valid image")
                     {
                         CodexErr::InvalidImageRequest()
+                    } else if parsed_body.as_ref().is_some_and(|parsed| {
+                        parsed.as_object().is_some_and(|object| {
+                            object.len() == 1
+                                && object.get("detail").and_then(Value::as_str)
+                                    == Some("Bad Request")
+                        })
+                    }) {
+                        CodexErr::UnexpectedStatus(unexpected_response_error(
+                            status,
+                            url,
+                            response_headers,
+                            body_text,
+                        ))
                     } else {
                         let subreason = provider_error.and_then(|error| {
                             (error.get("type")?.as_str()? == "invalid_request_error"
@@ -315,22 +328,8 @@ fn map_api_error_details(err: ApiError) -> CodexErr {
                     })
                     .with_subreason(subreason)
                 } else {
-                    let mut response = UnexpectedResponseError {
-                        status,
-                        user_message: api_error_user_message(status, &body_text),
-                        body: body_text,
-                        url,
-                        cf_ray: response_headers
-                            .and_then(CodexHeaderMap::cf_ray)
-                            .map(str::to_owned),
-                        request_id: response_headers
-                            .and_then(CodexHeaderMap::preferred_request_id)
-                            .map(str::to_owned),
-                        identity_authorization_error: response_headers
-                            .and_then(CodexHeaderMap::authorization_error)
-                            .map(str::to_owned),
-                        identity_error_code: response_headers.and_then(extract_x_error_json_code),
-                    };
+                    let mut response =
+                        unexpected_response_error(status, url, response_headers, body_text);
                     let body_code = parsed_body.as_ref().and_then(|body| {
                         ["/detail/code", "/error/code"]
                             .into_iter()
@@ -413,6 +412,30 @@ fn api_error_user_message(status: http::StatusCode, body: &str) -> Option<String
         Some(format!("{CLOUDFLARE_BLOCKED_MESSAGE} (status {status})"))
     } else {
         None
+    }
+}
+
+fn unexpected_response_error(
+    status: http::StatusCode,
+    url: Option<String>,
+    response_headers: Option<&CodexHeaderMap>,
+    body: String,
+) -> UnexpectedResponseError {
+    UnexpectedResponseError {
+        status,
+        user_message: api_error_user_message(status, &body),
+        body,
+        url,
+        cf_ray: response_headers
+            .and_then(CodexHeaderMap::cf_ray)
+            .map(str::to_owned),
+        request_id: response_headers
+            .and_then(CodexHeaderMap::preferred_request_id)
+            .map(str::to_owned),
+        identity_authorization_error: response_headers
+            .and_then(CodexHeaderMap::authorization_error)
+            .map(str::to_owned),
+        identity_error_code: response_headers.and_then(extract_x_error_json_code),
     }
 }
 
