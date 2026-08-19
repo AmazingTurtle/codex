@@ -19,6 +19,7 @@ use crate::legacy_core::config::Config;
 use codex_app_server_protocol::Thread;
 use codex_app_server_protocol::ThreadItemPayload;
 use codex_app_server_protocol::UserInput;
+use codex_config::types::ToolCallDisplay;
 use codex_protocol::ThreadId;
 use codex_protocol::items::UserMessageItem;
 use ratatui::style::Stylize as _;
@@ -171,6 +172,9 @@ pub(crate) fn thread_items_to_transcript_cells(
     raw_reasoning_visibility: RawReasoningVisibility,
     config: Option<&Config>,
 ) -> TranscriptCells {
+    let tool_call_display = config.map_or(ToolCallDisplay::default(), |config| {
+        config.tui_tool_call_display
+    });
     let visualizations = MessageVisualizations::new(config, thread_id);
     let mut cells: TranscriptCells = Vec::new();
     let mut pending = None;
@@ -178,7 +182,13 @@ pub(crate) fn thread_items_to_transcript_cells(
         if matches!(item, ThreadItemPayload::Reasoning { .. })
             && let Some(group) = &mut pending
         {
-            for cell in item_to_cells(item, cwd, raw_reasoning_visibility, &visualizations) {
+            for cell in item_to_cells(
+                item,
+                cwd,
+                raw_reasoning_visibility,
+                &visualizations,
+                tool_call_display,
+            ) {
                 match group {
                     PendingActivity::Computer(group) => group.group.push_detail(cell),
                     PendingActivity::Exploration(group) => group.group.push_detail(cell),
@@ -211,7 +221,7 @@ pub(crate) fn thread_items_to_transcript_cells(
                     }
                 } else {
                     PendingActivity::flush(&mut pending, &mut cells);
-                    let cell = call.into_cell();
+                    let cell = call.into_cell(tool_call_display);
                     cells.push(Arc::new(cell));
                 }
             }
@@ -220,7 +230,7 @@ pub(crate) fn thread_items_to_transcript_cells(
                     PendingActivity::flush(&mut pending, &mut cells);
                 }
                 if let Some(command) = tools::CommandHistory::from_item(item) {
-                    let newer = command.into_cell();
+                    let newer = command.into_cell(tool_call_display);
                     if let Some(PendingActivity::Exploration(group)) = &mut pending {
                         if let Err(newer) = group.append_completed(newer) {
                             PendingActivity::flush(&mut pending, &mut cells);
@@ -230,14 +240,21 @@ pub(crate) fn thread_items_to_transcript_cells(
                         pending = Some(PendingActivity::Exploration(newer));
                     }
                     if let Some(PendingActivity::Exploration(group)) = &pending
-                        && group.should_flush()
+                        && (group.should_flush()
+                            || tool_call_display == ToolCallDisplay::Individual)
                     {
                         PendingActivity::flush(&mut pending, &mut cells);
                     }
                 }
             }
             item => {
-                let projected = item_to_cells(item, cwd, raw_reasoning_visibility, &visualizations);
+                let projected = item_to_cells(
+                    item,
+                    cwd,
+                    raw_reasoning_visibility,
+                    &visualizations,
+                    tool_call_display,
+                );
                 if !projected.is_empty() {
                     PendingActivity::flush(&mut pending, &mut cells);
                     cells.extend(projected);
@@ -255,6 +272,7 @@ fn item_to_cells(
     cwd: &Path,
     raw_reasoning_visibility: RawReasoningVisibility,
     visualizations: &MessageVisualizations<'_>,
+    tool_call_display: ToolCallDisplay,
 ) -> TranscriptCells {
     let mut cells: TranscriptCells = Vec::new();
     match item {
@@ -374,7 +392,7 @@ fn item_to_cells(
         }
         item @ ThreadItemPayload::CommandExecution { .. } => {
             if let Some(command) = tools::CommandHistory::from_item(item) {
-                cells.push(Arc::new(command.into_cell()));
+                cells.push(Arc::new(command.into_cell(tool_call_display)));
             }
         }
         other => cells.extend(other_items::cells(other, cwd)),

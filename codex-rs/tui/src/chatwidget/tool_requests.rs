@@ -283,6 +283,7 @@ impl ChatWidget {
 
     pub(crate) fn handle_exec_approval_now(&mut self, ev: ExecApprovalRequestEvent) {
         self.flush_answer_stream_with_separator();
+        self.flush_completed_tool_activity();
         let subject = if ev.kind == CommandExecutionApprovalKind::WriteStdin {
             "send terminal input".to_string()
         } else if let Some(network) = &ev.network_approval_context {
@@ -312,6 +313,7 @@ impl ChatWidget {
 
     pub(crate) fn handle_apply_patch_approval_now(&mut self, ev: ApplyPatchApprovalRequestEvent) {
         self.flush_answer_stream_with_separator();
+        self.flush_completed_tool_activity();
 
         let changed_paths = ev.changes.keys().cloned().collect();
         let request = ApprovalRequest::ApplyPatch(ApplyPatchApprovalRequest {
@@ -337,6 +339,7 @@ impl ChatWidget {
         params: McpServerElicitationRequestParams,
     ) {
         self.flush_answer_stream_with_separator();
+        self.flush_completed_tool_activity();
 
         self.notify(Notification::ElicitationRequested {
             server_name: params.server_name.clone(),
@@ -414,6 +417,7 @@ impl ChatWidget {
     }
 
     pub(crate) fn push_approval_request(&mut self, request: ApprovalRequest) {
+        self.flush_completed_tool_activity();
         self.bottom_pane
             .push_approval_request(request, &self.config.features);
         self.request_redraw();
@@ -434,6 +438,7 @@ impl ChatWidget {
         &mut self,
         request: McpServerElicitationFormRequest,
     ) {
+        self.flush_completed_tool_activity();
         self.bottom_pane
             .push_mcp_server_elicitation_request(request);
         self.request_redraw();
@@ -441,6 +446,7 @@ impl ChatWidget {
 
     pub(crate) fn handle_request_user_input_now(&mut self, ev: UserInputRequest) {
         self.flush_answer_stream_with_separator();
+        self.flush_completed_tool_activity();
         let question_count = ev.questions.len();
         let summary = Notification::user_input_request_summary(&ev.questions);
         let title = match (question_count, summary.as_deref()) {

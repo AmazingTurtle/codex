@@ -25,6 +25,7 @@ use codex_config::types::ModelAvailabilityNuxConfig;
 use codex_config::types::OtelExporterKind;
 use codex_config::types::ResumeCwdMode;
 use codex_config::types::SessionPickerViewMode;
+use codex_config::types::ToolCallDisplay;
 use codex_config::types::ToolSuggestDisabledTool;
 use codex_config::types::ToolSuggestDiscoverableType;
 use codex_config::types::Tui;
@@ -706,6 +707,26 @@ async fn tui_auto_recap_defaults_and_cli_overrides() -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn runtime_config_uses_tui_tool_call_display() {
+    let cfg_toml: ConfigToml = toml::from_str(
+        r#"
+        [tui]
+        tool_call_display = "summary"
+        "#,
+    )
+    .expect("deserialize tool_call_display=summary");
+    let cfg = Config::load_from_base_config_with_overrides(
+        cfg_toml,
+        ConfigOverrides::default(),
+        tempdir().expect("tempdir").abs(),
+    )
+    .await
+    .expect("load config");
+
+    assert_eq!(cfg.tui_tool_call_display, ToolCallDisplay::Summary);
 }
 
 #[tokio::test]
