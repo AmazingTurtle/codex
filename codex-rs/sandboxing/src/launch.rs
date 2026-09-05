@@ -154,6 +154,13 @@ impl WrappedSandboxCommand {
         Some((flag, script, &mut self.request.env))
     }
 
+    /// Insert a shell option immediately after the shell executable in a snapshot-replayed command.
+    pub fn insert_shell_snapshot_option(&mut self, expected_argv_len: usize, option: String) {
+        let shell_index = self.request.command.len() - expected_argv_len;
+        self.request.command.insert(shell_index + 1, option);
+        self.inner_arg_count += 1;
+    }
+
     /// Spawn the command in its prepared sandbox.
     pub async fn spawn(self, options: SpawnOptions<'_>) -> anyhow::Result<SpawnedProcess> {
         let request = self.request;
