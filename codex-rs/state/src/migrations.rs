@@ -9,6 +9,10 @@ use sqlx::migrate::Migration;
 use sqlx::migrate::Migrator;
 use sqlx_sqlite::SqliteConnection;
 
+// Reserve downstream migration numbers above upstream's sequential range.
+// Keep the SQL unchanged so released telemetry checksums remain recognizable.
+const ACCOUNT_TELEMETRY_MIGRATION_VERSION: i64 = 1_000_000_001;
+
 pub(crate) static STATE_MIGRATOR: Migrator = sqlx_macros::migrate!("./migrations");
 pub(crate) static LOGS_MIGRATOR: Migrator = sqlx_macros::migrate!("./logs_migrations");
 pub(crate) static GOALS_MIGRATOR: Migrator = sqlx_macros::migrate!("./goals_migrations");
@@ -82,20 +86,34 @@ pub(crate) async fn run_migrations(
         .map(|row| (row.version, row.checksum))
         .collect();
 
-    // Some state databases recorded the recency migration as 38 before it
-    // moved to 39. Keep its original checksum and let SQLx apply the real 38.
-    if matches!(kind, DbKind::State)
-        && !applied.contains_key(&39)
-        && let Some(recency) = migrator.iter().find(|m| m.version == 39)
-        && let Some(checksum) = applied.get(&38)
-        && matches_checksum(recency, checksum)
-    {
-        sqlx::query("UPDATE _sqlx_migrations SET version = 39, description = ? WHERE version = 38")
-            .bind(recency.description.as_ref())
-            .execute(&mut *conn)
-            .await?;
-        applied.insert(39, checksum.clone());
-        applied.remove(&38);
+    // Repair known downstream/upstream migration version collisions:
+    // - Recency migration recorded as 38 before moving to 39.
+    // - Downstream account telemetry migration recorded as 53, 55, or 56 before
+    //   moving to the reserved downstream range (1_000_000_001).
+    if matches!(kind, DbKind::State) {
+        for (legacy_version, current_version) in [
+            (38, 39),
+            (53, ACCOUNT_TELEMETRY_MIGRATION_VERSION),
+            (55, ACCOUNT_TELEMETRY_MIGRATION_VERSION),
+            (56, ACCOUNT_TELEMETRY_MIGRATION_VERSION),
+        ] {
+            if !applied.contains_key(&current_version)
+                && let Some(current) = migrator.iter().find(|m| m.version == current_version)
+                && let Some(checksum) = applied.get(&legacy_version).cloned()
+                && matches_checksum(current, &checksum)
+            {
+                sqlx::query(
+                    "UPDATE _sqlx_migrations SET version = ?, description = ? WHERE version = ?",
+                )
+                .bind(current_version)
+                .bind(current.description.as_ref())
+                .bind(legacy_version)
+                .execute(&mut *conn)
+                .await?;
+                applied.insert(current_version, checksum);
+                applied.remove(&legacy_version);
+            }
+        }
     }
 
     let mut compatible = Migrator {
