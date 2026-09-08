@@ -3,9 +3,11 @@ use pretty_assertions::assert_eq;
 use sqlx::Connection;
 use sqlx::Row;
 use sqlx::migrate::MigrateError;
+use sqlx::migrate::Migration;
 use sqlx::migrate::Migrator;
 use std::borrow::Cow;
 
+use super::ACCOUNT_TELEMETRY_MIGRATION_VERSION;
 use super::STATE_MIGRATOR;
 use super::THREAD_HISTORY_MIGRATOR;
 use super::with_opposite_line_endings;
@@ -1043,6 +1045,102 @@ async fn opposite_line_endings_do_not_hide_other_migration_errors() -> anyhow::R
         Some(MigrateError::Dirty(2))
     ));
     pool.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn repairs_account_telemetry_migration_version_collisions() -> anyhow::Result<()> {
+    let telemetry_migration = STATE_MIGRATOR
+        .migrations
+        .iter()
+        .find(|migration| migration.version == ACCOUNT_TELEMETRY_MIGRATION_VERSION)
+        .expect("account telemetry migration should exist");
+    for legacy_version in [53, 55, 56] {
+        let sqlite_home = crate::runtime::test_support::unique_temp_dir();
+        tokio::fs::create_dir_all(&sqlite_home)
+            .await
+            .expect("sqlite home should be created");
+        let _cleanup = scopeguard::guard(sqlite_home.clone(), |sqlite_home| {
+            let _ = std::fs::remove_dir_all(sqlite_home);
+        });
+        let sqlite = crate::SqliteConfig::new_for_testing(sqlite_home.as_path().abs());
+        let state_path = sqlite.state_db_path();
+        let pool = sqlite
+            .open_read_write_pool(&state_path)
+            .await
+            .expect("sqlite database should open");
+        let mut legacy_migrations = STATE_MIGRATOR
+            .migrations
+            .iter()
+            .filter(|migration| migration.version < legacy_version)
+            .cloned()
+            .collect::<Vec<_>>();
+        legacy_migrations.push(Migration::new(
+            legacy_version,
+            telemetry_migration.description.clone(),
+            telemetry_migration.migration_type,
+            telemetry_migration.sql.clone(),
+            telemetry_migration.no_tx,
+        ));
+        Migrator::with_migrations(legacy_migrations)
+            .run(&pool)
+            .await
+            .expect("legacy account telemetry migration should apply");
+        sqlx::query(
+            "INSERT INTO usage_reset_events (consumed_at, account_id, idempotency_key, limit_id) VALUES (?, ?, ?, ?)",
+        )
+        .bind(1_700_000_000_i64)
+        .bind("account-1")
+        .bind("reset-1")
+        .bind("codex")
+        .execute(&pool)
+        .await
+        .expect("legacy telemetry row should insert");
+        pool.close().await;
+
+        let pool = sqlite
+            .open_state_db(
+                &super::runtime_state_migrator(),
+                /*telemetry_override*/ None,
+            )
+            .await?;
+
+        let applied: Vec<(i64, Vec<u8>)> = sqlx::query_as(
+            "SELECT version, checksum FROM _sqlx_migrations WHERE version >= ? ORDER BY version",
+        )
+        .bind(legacy_version)
+        .fetch_all(&pool)
+        .await?;
+        let expected = STATE_MIGRATOR
+            .migrations
+            .iter()
+            .filter(|migration| migration.version >= legacy_version)
+            .map(|migration| (migration.version, migration.checksum.to_vec()))
+            .collect::<Vec<_>>();
+        assert_eq!(applied, expected);
+
+        let preserved = sqlx::query(
+            "SELECT consumed_at, account_id, idempotency_key, limit_id FROM usage_reset_events",
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(
+            (
+                preserved.get::<i64, _>("consumed_at"),
+                preserved.get::<String, _>("account_id"),
+                preserved.get::<Option<String>, _>("idempotency_key"),
+                preserved.get::<Option<String>, _>("limit_id"),
+            ),
+            (
+                1_700_000_000,
+                "account-1".to_string(),
+                Some("reset-1".to_string()),
+                Some("codex".to_string()),
+            )
+        );
+
+        pool.close().await;
+    }
     Ok(())
 }
 
