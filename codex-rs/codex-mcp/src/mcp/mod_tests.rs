@@ -252,6 +252,7 @@ pub(crate) fn test_mcp_config(codex_home: PathBuf) -> McpConfig {
         use_legacy_landlock: false,
         apps_enabled: false,
         apps_early_resource_discovery: false,
+        allowed_app_connector_ids: None,
         prefix_mcp_tool_names: true,
         non_prefixed_mcp_tool_servers: Vec::new(),
         host_owned_apps_protocol_mode: McpProtocolMode::Legacy,
@@ -516,8 +517,9 @@ fn tool_plugin_context_collects_app_and_mcp_sources() {
                 alpha_key.clone(),
                 vec!["alpha-plugin".to_string()],
             )]),
-            plugin_ids_by_server: HashMap::from([(alpha_key.clone(), "alpha@test".to_string(),)]),
+            plugin_ids_by_server: HashMap::from([(alpha_key.clone(), "alpha@test".to_string())]),
             selected_plugin_server_keys: HashSet::new(),
+            allowed_app_connector_ids: None,
         }
     );
     assert_eq!(
@@ -574,6 +576,7 @@ fn selected_plugin_attribution_does_not_join_an_unrelated_local_summary() {
             )]),
             plugin_ids_by_server: HashMap::from([(key.clone(), "shared-plugin-id".to_string(),)]),
             selected_plugin_server_keys: HashSet::from([key.clone()]),
+            allowed_app_connector_ids: None,
         }
     );
     assert!(provenance.is_selected_plugin_server(&key));

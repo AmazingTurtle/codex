@@ -5,6 +5,8 @@ use std::sync::Mutex;
 use std::sync::RwLock;
 
 use codex_config::ConfigLayerStack;
+use codex_config::DebloatCapabilitySource;
+use codex_config::DebloatPolicy;
 use codex_config::SkillConfigRules;
 use codex_config::bundled_skills_enabled_from_stack;
 use codex_config::skill_config_rules_from_stack;
@@ -290,7 +292,9 @@ impl HostSkillsService {
         empty_remote_roots: Option<&Mutex<EmptyRemoteRootsCache>>,
     ) -> Vec<HostSkillRoot<'a>> {
         let bundled_skills_enabled = bundled_skills_enabled_from_stack(&input.config_layer_stack);
-        if bundled_skills_enabled {
+        let debloat_policy = DebloatPolicy::from_layer_stack(&input.config_layer_stack);
+        let discover_external_skills = debloat_policy.allows_external_skill_discovery();
+        if bundled_skills_enabled && discover_external_skills {
             self.ensure_system_skills_installed();
         }
         let mut roots = resolve_skill_roots(
@@ -304,9 +308,12 @@ impl HostSkillsService {
             empty_remote_roots,
         )
         .await;
-        if !bundled_skills_enabled {
-            roots.retain(|root| root.scope != SkillScope::System);
-        }
+        roots.retain(|root| {
+            root.plugin_identity().is_some()
+                || root.scope == SkillScope::Repo
+                || discover_external_skills
+                    && (root.scope != SkillScope::System || bundled_skills_enabled)
+        });
         roots
     }
 
@@ -317,13 +324,15 @@ impl HostSkillsService {
         repository: Option<&dyn EnvironmentAccess>,
         request_root_snapshots: Option<&RequestSkillRootSnapshots>,
     ) -> HostSkillsSnapshot {
+        let debloat_policy = DebloatPolicy::from_layer_stack(&input.config_layer_stack);
         let bundled_skills_enabled = bundled_skills_enabled_from_stack(&input.config_layer_stack);
         if bundled_skills_enabled {
             self.ensure_system_skills_installed();
         }
         let host = FileSystemEnvironmentAccessor::unrestricted(&LOCAL_FS);
         let use_cwd_cache = repository.is_some();
-        let cache_snapshot_by_cwd = use_cwd_cache && input.effective_skill_roots.is_empty();
+        let cache_snapshot_by_cwd =
+            use_cwd_cache && input.effective_skill_roots.is_empty() && !debloat_policy.is_enabled();
         if cache_snapshot_by_cwd
             && !force_reload
             && let Some(snapshot) = self.cached_snapshot_for_cwd(&input.cwd)
@@ -453,6 +462,23 @@ impl HostSkillsService {
                 .iter()
                 .map(|skill| (skill.name.as_str(), &skill.path_to_skills_md)),
         );
+        let mut disabled_paths = disabled_paths;
+        let debloat_policy = DebloatPolicy::from_layer_stack(&input.config_layer_stack);
+        disabled_paths.extend(
+            outcome
+                .skills
+                .iter()
+                .filter(|skill| {
+                    let source = if skill.scope == SkillScope::Repo {
+                        DebloatCapabilitySource::Repository
+                    } else {
+                        DebloatCapabilitySource::External
+                    };
+                    skill.plugin_id.is_none()
+                        && !debloat_policy.allows_standalone_skill(&skill.name, source)
+                })
+                .map(|skill| skill.path_to_skills_md.clone()),
+        );
         outcome
             .with_disabled_paths(disabled_paths, &accessors)
             .await
@@ -539,6 +565,7 @@ struct ConfigSkillsCacheKey {
     implicit_repository_skills: bool,
     skill_config_rules: SkillConfigRules,
     plugin_skill_snapshots: Option<SkillRootSnapshots<PluginSkillRoot>>,
+    debloat_policy: DebloatPolicy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -559,6 +586,7 @@ fn config_skills_cache_key(
         roots: roots.iter().map(config_skill_root_cache_key).collect(),
         implicit_repository_skills: input.implicit_repository_skills,
         skill_config_rules: skill_config_rules.clone(),
+        debloat_policy: DebloatPolicy::from_layer_stack(&input.config_layer_stack),
         plugin_skill_snapshots: input
             .plugin_skill_snapshots
             .as_ref()
