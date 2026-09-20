@@ -79,6 +79,9 @@ pub(super) fn expand_flags(cli: &mut MultitoolCli) -> anyhow::Result<()> {
     cli.config_overrides
         .raw_overrides
         .extend(cli.feature_toggles.to_overrides()?);
+    if let Some(debloat_override) = cli.debloat_toggle.to_override() {
+        cli.config_overrides.raw_overrides.push(debloat_override);
+    }
     if !matches!(
         cli.subcommand,
         None | Some(Subcommand::Agents(_) | Subcommand::Resume(_) | Subcommand::Fork(_))

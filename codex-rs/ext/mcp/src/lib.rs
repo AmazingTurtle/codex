@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 use codex_core::config::Config;
 use codex_extension_api::ExtensionFuture;
 use codex_extension_api::ExtensionRegistryBuilder;

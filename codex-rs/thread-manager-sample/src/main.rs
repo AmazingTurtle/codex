@@ -336,6 +336,7 @@ async fn new_config(
         cli_auth_credentials_store_mode: auth_config.auth_credentials_store_mode,
         mcp_servers: Constrained::allow_any(HashMap::new()),
         mcp_enterprise_managed_auth: None,
+        debloat_policy: Default::default(),
         non_prefixed_mcp_tool_servers: None,
         mcp_oauth_credentials_store_mode,
         mcp_oauth_callback_port: None,

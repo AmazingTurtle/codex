@@ -131,6 +131,9 @@ struct MultitoolCli {
     pub config_overrides: CliConfigOverrides,
 
     #[clap(flatten)]
+    pub debloat_toggle: DebloatToggle,
+
+    #[clap(flatten)]
     pub feature_toggles: FeatureToggles,
 
     #[clap(flatten)]
@@ -897,6 +900,29 @@ struct FeatureToggles {
     disable: Vec<String>,
 }
 
+#[derive(Debug, Default, Args, Clone)]
+struct DebloatToggle {
+    /// Start with non-repository capability providers filtered by the debloat policy.
+    #[arg(long, global = true, conflicts_with = "no_debloat")]
+    debloat: bool,
+
+    /// Disable debloat filtering for this invocation.
+    #[arg(long, global = true, conflicts_with = "debloat")]
+    no_debloat: bool,
+}
+
+impl DebloatToggle {
+    fn to_override(&self) -> Option<String> {
+        if self.debloat {
+            Some("debloat.enabled=true".to_string())
+        } else if self.no_debloat {
+            Some("debloat.enabled=false".to_string())
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Debug, Default, Parser, Clone)]
 struct InteractiveRemoteOptions {
     /// Connect the TUI to a remote app server endpoint.
@@ -1042,6 +1068,7 @@ async fn dispatch_cli(
     config_override_args::expand_flags(&mut cli)?;
     let MultitoolCli {
         config_overrides: mut root_config_overrides,
+        debloat_toggle: _,
         feature_toggles: _,
         remote,
         mut interactive,
@@ -2900,6 +2927,7 @@ enabled = true
         let MultitoolCli {
             interactive,
             config_overrides: root_overrides,
+            debloat_toggle: _,
             subcommand,
             feature_toggles: _,
             remote: _,
@@ -2933,6 +2961,7 @@ enabled = true
         let MultitoolCli {
             interactive,
             config_overrides: root_overrides,
+            debloat_toggle: _,
             subcommand,
             feature_toggles: _,
             remote: _,
@@ -2973,6 +3002,7 @@ enabled = true
         let MultitoolCli {
             interactive,
             config_overrides: root_overrides,
+            debloat_toggle: _,
             subcommand,
             feature_toggles: _,
             remote: _,
@@ -4874,6 +4904,35 @@ enabled = true
             vec![
                 "features.web_search_request=true".to_string(),
                 "features.unified_exec=false".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn debloat_flags_are_global_and_mutually_exclusive() {
+        let enabled = MultitoolCli::try_parse_from(["codex", "mcp", "list", "--debloat"])
+            .expect("global debloat flag should parse after a subcommand");
+        assert!(enabled.debloat_toggle.debloat);
+
+        let disabled = MultitoolCli::try_parse_from(["codex", "--no-debloat", "plugin", "list"])
+            .expect("global no-debloat flag should parse before a subcommand");
+        assert!(disabled.debloat_toggle.no_debloat);
+
+        assert!(MultitoolCli::try_parse_from(["codex", "--debloat", "--no-debloat"]).is_err());
+    }
+
+    #[test]
+    fn dedicated_debloat_flag_overrides_generic_config_value() {
+        let mut cli =
+            MultitoolCli::try_parse_from(["codex", "-c", "debloat.enabled=false", "--debloat"])
+                .expect("debloat overrides should parse");
+        config_override_args::expand_flags(&mut cli).expect("startup toggles should resolve");
+
+        assert_eq!(
+            cli.config_overrides.raw_overrides,
+            vec![
+                "debloat.enabled=false".to_string(),
+                "debloat.enabled=true".to_string(),
             ]
         );
     }

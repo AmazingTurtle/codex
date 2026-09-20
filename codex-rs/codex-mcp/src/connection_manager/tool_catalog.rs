@@ -915,9 +915,10 @@ impl McpConnectionSet {
             .servers
             .get(&McpServerKey::unscoped(CODEX_APPS_MCP_SERVER_NAME))
             .ok_or_else(|| anyhow!("unknown MCP server '{CODEX_APPS_MCP_SERVER_NAME}'"))?;
-        let Some((tools, _)) = self.refresh_codex_apps_tool_catalog(validate).await? else {
+        let Some((mut tools, _)) = self.refresh_codex_apps_tool_catalog(validate).await? else {
             return Ok(None);
         };
+        tools.retain(|tool| config.allows_app_connector(tool.connector_id.as_deref()));
         let server_has_permission = config
             .permission_profile_for_server(&McpServerKey::unscoped(CODEX_APPS_MCP_SERVER_NAME))
             .is_some();

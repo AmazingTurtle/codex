@@ -63,8 +63,17 @@ impl AppsRequestProcessor {
                 .unwrap_or_else(|| self.thread_manager.mcp_manager());
             let auth_manager = mcp_manager.auth_manager();
             let auth = auth_manager.auth().await;
-            let runtime_enabled = config
-                .features
+            let mcp_config = match thread.as_ref() {
+                Some(thread) => thread.current_mcp_config_and_runtime_context().await.0,
+                None => Arc::new(
+                    mcp_manager
+                        .runtime_config(McpServerContributionContext::global(&config))
+                        .await,
+                ),
+            };
+            let runtime_enabled = mcp_config.apps_enabled
+                && config
+                    .features
                 .apps_enabled_for_auth(auth.as_ref().is_some_and(CodexAuth::uses_codex_backend));
 
             let cache_key = connector_runtime_context_key(auth.as_ref());
@@ -81,11 +90,16 @@ impl AppsRequestProcessor {
                         snapshot_age = Some(Duration::ZERO);
                         return Ok(snapshot.tools);
                     }
-                    let mcp_config = mcp_manager.runtime_config(McpServerContributionContext::global(&config)).await;
                     let mut mcp_servers = effective_mcp_servers(&mcp_config, auth.as_ref());
-                    let codex_apps_server = codex_mcp::McpServerKey::unscoped(CODEX_APPS_MCP_SERVER_NAME);
+                    let codex_apps_server =
+                        codex_mcp::McpServerKey::unscoped(CODEX_APPS_MCP_SERVER_NAME);
                     mcp_servers.retain(|key, _| key == &codex_apps_server);
-                    let mcp_config = Arc::new(mcp_config.for_threadless_operations(&mcp_servers));
+                    let mcp_config = Arc::new(
+                        mcp_config
+                            .as_ref()
+                            .clone()
+                            .for_threadless_operations(&mcp_servers),
+                    );
                     anyhow::ensure!(
                         !mcp_servers.is_empty(),
                         "host-owned MCP server '{CODEX_APPS_MCP_SERVER_NAME}' is not enabled"
@@ -181,6 +195,10 @@ impl AppsRequestProcessor {
                     snapshot.tools().to_vec()
                 })
             };
+            let tools = tools
+                .into_iter()
+                .filter(|tool| mcp_config.allows_app_connector(tool.connector_id.as_deref()))
+                .collect::<Vec<_>>();
 
             snapshot_tool_count = tools.len();
             let apps = installed_connector_runtime(

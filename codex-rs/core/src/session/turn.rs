@@ -2584,7 +2584,7 @@ pub(super) async fn built_tools(
     prepared_recommendations: Option<PreparedToolRecommendations>,
     dynamic_tools: &[codex_protocol::dynamic_tools::DynamicToolSpec],
 ) -> CodexResult<Arc<ToolRouter>> {
-    let apps_enabled = turn_context.apps_enabled();
+    let apps_enabled = turn_context.apps_enabled() && mcp.config().apps_enabled;
     let tool_suggest_candidates = match prepared_recommendations {
         Some(PreparedToolRecommendations::Endpoint(tools)) => Some(ToolSuggestCandidates {
             tools,

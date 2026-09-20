@@ -18,15 +18,13 @@ Options:
           paths for nested keys. Values are parsed as TOML or, if parsing fails,
           as literal strings.
 
-      --enable <FEATURE>
-          Enable a feature (repeatable)
+      --debloat
+          Start with non-repository capability providers filtered by the debloat
+          policy
 
       --strict-config
           Error out when config.toml contains fields that are not recognized by
           this version of Codex
-
-      --disable <FEATURE>
-          Disable a feature (repeatable)
 
       --linux-sandbox-pid-namespace <MODE>
           Linux PID namespace: isolate (default) or inherit. Inherit allows
@@ -35,8 +33,17 @@ Options:
 
           [default: isolate]
 
+      --no-debloat
+          Disable debloat filtering for this invocation
+
+      --enable <FEATURE>
+          Enable a feature (repeatable)
+
       --linux-sandbox-transparent-tcp
           Route managed Linux sandbox TCP through the SOCKS proxy
+
+      --disable <FEATURE>
+          Disable a feature (repeatable)
 
       --tcp-upstream-proxy <HOST:PORT>
           Require this HTTP CONNECT proxy for raw TCP from the managed SOCKS
