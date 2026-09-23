@@ -63,8 +63,8 @@ Scenario: Three scheduled runs share one instruction body, a human overrides its
 
 ## Window 2 (after request 5: input diverged at item 00, settings changed (model, parallel_tool_calls, prompt_cache_key, reasoning, text, tools))
 -- request 6 (request) --
-00:additional_tools/developer (1; hash=859a10fc39054f46):
-        - namespace/functions; hash=c1bd2726c30217fa
+00:additional_tools/developer (1; hash=19eef25e13b85fa7):
+        - namespace/functions; hash=14522e3fa315602b
           - custom/exec
           - function/wait
 01:message/developer:

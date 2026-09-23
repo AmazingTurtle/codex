@@ -16,8 +16,8 @@ Settings:
   text: {"verbosity":"low"}
   tool_choice: "auto"
 -- request 1 (turn) --
-00:additional_tools/developer (5; hash=9fc0630b25da3aed):
-        - namespace/functions: Use these tools to exercise the rmcp test server.; hash=b47bc1b43da77fb4
+00:additional_tools/developer (5; hash=1686cc88f6fd5fcc):
+        - namespace/functions: Use these tools to exercise the rmcp test server.; hash=ebb23c51e818bdcf
           - custom/exec
           - function/wait
           - function/exec_command
@@ -52,8 +52,8 @@ Settings:
 -- request 2 (turn) --
 05:message/developer:
     This is an incremental tools update. Previously declared tools remain available for direct calls unless ...here, its latest definition replaces the earlier one. [hash=bceb65fad1afdf9c]
-06:additional_tools/developer (2; hash=bc883cbf7286cee2):
-        - namespace/functions; hash=2fcf8452da655456
+06:additional_tools/developer (2; hash=dfc6b146cc39066b):
+        - namespace/functions; hash=9c4f7d793c006afb
           - function/exec_command
           - function/write_stdin
           - function/list_mcp_resources
@@ -95,8 +95,8 @@ Settings:
 -- request 5 (turn) --
 13:message/developer:
     This is an incremental tools update. Previously declared tools remain available for direct calls unless ...here, its latest definition replaces the earlier one. [hash=bceb65fad1afdf9c]
-14:additional_tools/developer (4; hash=0b55eb102927f47b):
-        - namespace/functions: Use these tools to exercise the rmcp test server.; hash=279e972d12913424
+14:additional_tools/developer (4; hash=c45c384b24569a02):
+        - namespace/functions: Use these tools to exercise the rmcp test server.; hash=8cb6b55d98ddc25f
           - function/exec_command
           - function/write_stdin
           - function/list_mcp_resources

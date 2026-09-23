@@ -487,6 +487,10 @@ fn user_input_metadata(
     }
 }
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "turn steering and idle start reservation must be atomic with runtime wakeups"
+)]
 async fn start_or_steer(
     session: &Arc<Session>,
     dispatch_span: &tracing::Span,
@@ -500,6 +504,7 @@ async fn start_or_steer(
     ) {
         return agent::submit(session, request, submission_id).await;
     }
+    let _turn_start_guard = session.turn_start_lock.lock().await;
     let WithTurnExtensionData {
         mut request,
         turn_extension_init,
@@ -633,6 +638,7 @@ async fn start_if_idle(
     expected_previous_turn_id: Option<String>,
     realtime_admission: Option<RealtimeAdmission<'_>>,
 ) -> CodexResult<TurnInputSubmission> {
+    let _turn_start_guard = session.turn_start_lock.lock().await;
     let WithTurnExtensionData {
         mut request,
         mut turn_extension_init,

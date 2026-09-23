@@ -16,8 +16,8 @@ Settings:
   text: {"verbosity":"low"}
   tool_choice: "auto"
 -- request 1 (turn) --
-00:additional_tools/developer (3; hash=1eceb48fc2f46310):
-        - namespace/functions; hash=d4e82db084513a6a
+00:additional_tools/developer (3; hash=92e5e7fc9a6eb26b):
+        - namespace/functions; hash=8c45fc71f521672d
           - function/exec_command
           - function/write_stdin
           - custom/apply_patch

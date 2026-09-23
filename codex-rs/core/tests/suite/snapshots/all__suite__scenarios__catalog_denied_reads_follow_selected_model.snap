@@ -16,8 +16,8 @@ Settings:
   stream_options: {"reasoning_summary_delivery":"sequential_cutoff"}
   tool_choice: "auto"
 -- request 1 (request) --
-00:additional_tools/developer (3; hash=6e6bdcb1481b2cdc):
-        - namespace/functions; hash=0bb7e4ba75c9e8bf
+00:additional_tools/developer (3; hash=40abce6773806f41):
+        - namespace/functions; hash=2bfb0e967de473b6
           - function/exec_command
           - function/write_stdin
           - function/view_image
@@ -57,8 +57,8 @@ Settings:
 Settings: relative to window 1
   model: "catalog-writable-roots-b"
 -- request 2 (request) --
-00:additional_tools/developer (3; hash=6e6bdcb1481b2cdc):
-        - namespace/functions; hash=0bb7e4ba75c9e8bf
+00:additional_tools/developer (3; hash=40abce6773806f41):
+        - namespace/functions; hash=2bfb0e967de473b6
           - function/exec_command
           - function/write_stdin
           - function/view_image

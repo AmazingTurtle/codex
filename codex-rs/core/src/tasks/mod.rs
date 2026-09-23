@@ -725,7 +725,19 @@ impl Session {
     }
 
     pub async fn abort_all_tasks(self: &Arc<Self>, reason: TurnAbortReason) {
+        let _turn_start_guard = if matches!(
+            reason,
+            TurnAbortReason::Interrupted | TurnAbortReason::BudgetLimited
+        ) {
+            let guard = self.turn_start_lock.lock().await;
+            self.wake_generation
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            Some(guard)
+        } else {
+            None
+        };
         let active = self.take_active_turn(self.active_turn.lock().await, &reason);
+        drop(_turn_start_guard);
         self.abort_taken_tasks(active, reason).await;
     }
 
@@ -784,11 +796,14 @@ impl Session {
         error: Option<ErrorEvent>,
         publication: impl Future<Output = ()>,
     ) -> bool {
+        let _turn_start_guard = self.turn_start_lock.lock().await;
         let active_turn = self.take_named_active_turn(turn_id, &reason).await;
         let Some(active_turn) = active_turn else {
+            drop(_turn_start_guard);
             publication.await;
             return false;
         };
+        drop(_turn_start_guard);
 
         self.finish_turn_abort(
             active_turn,
@@ -816,6 +831,8 @@ impl Session {
             TurnAbortReason::Interrupted | TurnAbortReason::BudgetLimited
         ) {
             self.mark_interrupted();
+            self.wake_generation
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         }
         active.take()
     }
@@ -1225,14 +1242,18 @@ impl Session {
         if matches!(
             reason,
             TurnAbortReason::Interrupted | TurnAbortReason::BudgetLimited
-        ) && active.as_ref().is_some_and(|turn| {
-            turn.task.is_some()
-                || (self.enabled(Feature::WakeOnAgentMessages) && turn.finishing.is_none())
-        }) {
-            // A message wake can reserve work before registering a task. Mark
-            // it interrupted too, but leave a finishing turn's status intact
-            // until its terminal event is persisted.
-            self.mark_interrupted();
+        ) {
+            self.wake_generation
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            if active.as_ref().is_some_and(|turn| {
+                turn.task.is_some()
+                    || (self.enabled(Feature::WakeOnAgentMessages) && turn.finishing.is_none())
+            }) {
+                // A message wake can reserve work before registering a task. Mark
+                // it interrupted too, but leave a finishing turn's status intact
+                // until its terminal event is persisted.
+                self.mark_interrupted();
+            }
         }
         active.take()
     }

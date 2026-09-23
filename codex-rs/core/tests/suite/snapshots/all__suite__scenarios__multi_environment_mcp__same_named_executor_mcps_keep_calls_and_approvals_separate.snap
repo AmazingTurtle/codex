@@ -19,9 +19,9 @@ Settings:
   stream: true
   text: {"verbosity":"low"}
   tool_choice: "auto"
-  tools (15; hash=94b927e52995e5f2):
-    - function/exec_command: Runs a command in a PTY, returning output or a session ID for ongoing interaction.; args=[cmd, environment_id, justification, login, max_output_tokens, prefix_rule, sandbox_permissions, shell, tty, workdir, yield_time_ms]; hash=b97d00b1a95ffa20
-    - function/write_stdin: Writes characters to an existing unified exec session and returns recent output.; args=[chars, max_output_tokens, session_id, yield_time_ms]; hash=7fb62d8a3e2df4e2
+  tools (15; hash=5cfa216b786ce2d3):
+    - function/exec_command: Runs a command in a PTY, returning output or a session ID for ongoing interaction. If the command...; args=[cmd, environment_id, justification, login, max_output_tokens, prefix_rule, sandbox_permissions, shell, tty, workdir, yield_time_ms]; hash=ac09caf9dea7ec42
+    - function/write_stdin: Writes characters to an existing unified exec session and returns recent output. Do not use empty...; args=[chars, max_output_tokens, session_id, yield_time_ms]; hash=e086a7b1d569fd37
     - function/list_mcp_resources: Lists resources provided by MCP servers. Resources allow servers to share data that provides cont...; args=[cursor, environment_id, server]; hash=54340f513f7e4f23
     - function/list_mcp_resource_templates: Lists resource templates provided by MCP servers. Parameterized resource templates allow servers ...; args=[cursor, environment_id, server]; hash=fa7e2a1e33466b05
     - function/read_mcp_resource: Read a specific resource from an MCP server given the server name and resource URI.; args=[environment_id, server, uri]; hash=507004d19d969bae
@@ -75,8 +75,8 @@ Settings: relative to window 1
   text: {"format":{"name":"codex_output_schema","schema":{"additionalProperties":false,"properties":{"outcome":{"enum":["allow","deny"],"type":"string"},"rationale":{"type":"string"},"risk_level":{"enum":["low","medium","high","critical"],"type":"string"},"user_authorization":{"enum":["unknown","low","medium","high"],"type":"string"}},"required":["outcome"],"type":"object"},"strict":false,"type":"json_schema"},"verbosity":"low"}
   tools: <removed>
 -- request 4 (turn) --
-00:additional_tools/developer (1; hash=017a12feebb07c4e):
-        - namespace/functions; hash=4b61629f2c55589e
+00:additional_tools/developer (1; hash=57cf01cb1fbcf15f):
+        - namespace/functions; hash=dfaaebcf1996c017
           - custom/exec
           - function/wait
 01:message/developer:

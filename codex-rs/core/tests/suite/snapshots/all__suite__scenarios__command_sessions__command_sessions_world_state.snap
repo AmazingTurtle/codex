@@ -1,13 +1,13 @@
 ---
 source: core/tests/suite/scenarios_command_sessions_tests.rs
-expression: "context_snapshot::format_request_history_snapshot(\"A Code Mode script drops its command handle. WorldState retains it while polling is unavailable, restores it after compaction, preserves exited results, clears drained sessions, and deletes stale handles after restart.\",\n&responses::received_responses_requests(server).await,\n&ContextSnapshotOptions::default().rewrite_known_segments(),)"
+expression: "snapshot.replace(&completed.command.join(\" \"), command)"
 ---
 Scenario: A Code Mode script drops its command handle. WorldState retains it while polling is unavailable, restores it after compaction, preserves exited results, clears drained sessions, and deletes stale handles after restart.
 
 ## Window 1
 -- request 1 (turn) --
-00:additional_tools/developer (3; hash=201f29b5f1f92e3f):
-        - namespace/functions; hash=7611e06869d676cc
+00:additional_tools/developer (3; hash=9b1c13e4f66d315c):
+        - namespace/functions; hash=9afb0472f48d3985
           - custom/exec
           - function/wait
           - function/request_user_input_async
@@ -54,8 +54,8 @@ Scenario: A Code Mode script drops its command handle. WorldState retains it whi
 
 ## Window 2 (after request 3: settings changed (model))
 -- request 4 (turn) --
-00:additional_tools/developer (3; hash=201f29b5f1f92e3f):
-        - namespace/functions; hash=7611e06869d676cc
+00:additional_tools/developer (3; hash=9b1c13e4f66d315c):
+        - namespace/functions; hash=9afb0472f48d3985
           - custom/exec
           - function/wait
           - function/request_user_input_async
@@ -157,8 +157,8 @@ Scenario: A Code Mode script drops its command handle. WorldState retains it whi
     <command_sessions>running 1000</command_sessions>
 11:message/developer:
     This is an incremental tools update. Previously declared tools remain available for direct calls unless ...here, its latest definition replaces the earlier one. [hash=bceb65fad1afdf9c]
-12:additional_tools/developer (1; hash=f645c90135909668):
-        - namespace/functions; hash=f5e8d7377a65fbd4
+12:additional_tools/developer (1; hash=2ae18a36130f40ab):
+        - namespace/functions; hash=cf58d518cb82b0d7
           - custom/exec
 13:message/developer:
     <model_instructions>
@@ -170,36 +170,44 @@ Scenario: A Code Mode script drops its command handle. WorldState retains it whi
 15:message/developer:
     <command_sessions>exited; poll to collect 1000</command_sessions>
 16:message/user:
-    Check the command after it exits.
+    <exec-command-completed call-id="exec-<UUID 1>" process-id="1000" exit-code="7">
+    <command>while [ ! -f release-command ]; do sleep 0.02; done; printf finished; exit 7</command>
+    <output>
+    finished
+    </output>
+    </exec-command-completed>
 -- request 8 (turn) --
 17:message/user:
-    Collect the final command result.
+    Check the command after it exits.
 -- request 9 (turn) --
-18:custom_tool_call/exec:const result = await tools.write_stdin({session_id: 1000, chars: ""}); text({output: result.output, exit_code: result.exit_code});
-19:custom_tool_call_output:Script completed
+18:message/user:
+    Collect the final command result.
+-- request 10 (turn) --
+19:custom_tool_call/exec:const result = await tools.write_stdin({session_id: 1000, chars: ""}); text({output: result.output, exit_code: result.exit_code});
+20:custom_tool_call_output:Script completed
     Wall time <DURATION> seconds
     Output:
      | {"output":"finished","exit_code":7}
-20:message/developer:
+21:message/developer:
     <command_sessions>none</command_sessions>
--- request 10 (turn) --
-21:message/user:
-    Start another command before restarting.
 -- request 11 (turn) --
-22:custom_tool_call/exec:// @exec: {"yield_time_ms": 30000}
+22:message/user:
+    Start another command before restarting.
+-- request 12 (turn) --
+23:custom_tool_call/exec:// @exec: {"yield_time_ms": 30000}
     const result = await tools.exec_command({cmd: "while [ ! -f release-second-command ]; do sleep 0.02; don...inished; exit 7", login: false, yield_time_ms: 250}); [hash=f914f064e7e2bfce]
     text(result.output);
-23:custom_tool_call_output:Script completed
+24:custom_tool_call_output:Script completed
     Wall time <DURATION> seconds
     Output:
 
-24:message/developer:
-    <command_sessions>running 1001</command_sessions>
--- request 12 (turn) --
 25:message/developer:
+    <command_sessions>running 1001</command_sessions>
+-- request 13 (turn) --
+26:message/developer:
     <command_sessions>none</command_sessions>
-26:message/user:
-    <ENVIRONMENT_CONTEXT>
 27:message/user:
+    <ENVIRONMENT_CONTEXT>
+28:message/user:
     Check command sessions after restarting.
-28:configuration_update:reasoning={"effort":"low"}
+29:configuration_update:reasoning={"effort":"low"}
