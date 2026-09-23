@@ -785,10 +785,18 @@ impl UnifiedExecProcessManager {
                     process.fail_and_terminate(err.to_string());
                 }
             }
-            match output {
+            let output = match output {
                 Some(output) => output,
                 None => collect.await,
+            };
+            if !attribution_interrupted {
+                let mut delivery_pause = elicitations.tool_results.subscribe();
+                tokio::select! {
+                    _ = context.cancellation_token.cancelled() => {}
+                    _ = Self::wait_while_paused(&mut delivery_pause) => {}
+                }
             }
+            output
         } else if let Some(output) = tokio::select! {
             biased;
             _ = context.cancellation_token.cancelled() => None,
@@ -1307,6 +1315,7 @@ impl UnifiedExecProcessManager {
                 entry: Box::new(entry),
             }
         } else {
+            entry.wake_on_exit.store(true, Ordering::Release);
             ProcessStatus::Alive {
                 call_id: entry.call_id.clone(),
                 process_id,
@@ -1373,6 +1382,7 @@ impl UnifiedExecProcessManager {
     ) {
         let plugin_metrics_sidecar =
             metrics_sidecar.map(|sidecar| Arc::new(std::sync::Mutex::new(Some(sidecar))));
+        let wake_on_exit = Arc::new(AtomicBool::new(false));
         let entry = ProcessEntry {
             process: Arc::clone(&process),
             plugin_metrics_sidecar: plugin_metrics_sidecar.clone(),
@@ -1380,6 +1390,7 @@ impl UnifiedExecProcessManager {
             process_id,
             cwd: cwd.clone(),
             initial_exec_command_active,
+            wake_on_exit: Arc::clone(&wake_on_exit),
             hook_command,
             tty,
             environment_id,
@@ -1407,6 +1418,7 @@ impl UnifiedExecProcessManager {
             network_denial_monitor,
             publication,
             plugin_metrics_sidecar,
+            wake_on_exit,
         );
         if stopped {
             let session = Arc::clone(&context.session);
@@ -1732,7 +1744,8 @@ impl UnifiedExecProcessManager {
         let mut post_exit_deadline: Option<Instant> = None;
         let stop_reason = loop {
             if let Some(receiver) = pause_state.as_mut() {
-                let paused_for = Self::wait_while_paused(receiver).await;
+                let paused_for =
+                    Self::wait_while_paused_or_exited(receiver, cancellation_token).await;
                 deadline += paused_for;
                 if let Some(post_exit) = post_exit_deadline.as_mut() {
                     *post_exit += paused_for;
@@ -1825,6 +1838,23 @@ impl UnifiedExecProcessManager {
         }
         let paused_at = Instant::now();
         let _ = receiver.wait_for(|paused| !*paused).await;
+        paused_at.elapsed()
+    }
+
+    async fn wait_while_paused_or_exited(
+        receiver: &mut watch::Receiver<bool>,
+        exit_token: &CancellationToken,
+    ) -> Duration {
+        if !*receiver.borrow_and_update() || exit_token.is_cancelled() {
+            return Duration::ZERO;
+        }
+        let paused_at = Instant::now();
+        // Another execution's approval must not hold an exited collector's
+        // interaction lock and prevent its terminal event from publishing.
+        tokio::select! {
+            _ = exit_token.cancelled() => {}
+            _ = receiver.wait_for(|paused| !*paused) => {}
+        }
         paused_at.elapsed()
     }
 

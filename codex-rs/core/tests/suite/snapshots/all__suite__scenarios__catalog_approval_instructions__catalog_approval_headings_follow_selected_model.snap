@@ -16,8 +16,8 @@ Settings:
   stream_options: {"reasoning_summary_delivery":"sequential_cutoff"}
   tool_choice: "auto"
 -- request 1 (turn) --
-00:additional_tools/developer (4; hash=5cc5f069ef05ac12):
-        - namespace/functions; hash=0aacc6084dc2e2cc
+00:additional_tools/developer (4; hash=716ef2b52d02dd1b):
+        - namespace/functions; hash=b78df716d738488b
           - function/exec_command
           - function/write_stdin
           - function/view_image
@@ -67,8 +67,8 @@ Settings:
 Settings: relative to window 1
   model: "catalog-approval-headings-b"
 -- request 2 (turn) --
-00:additional_tools/developer (4; hash=5cc5f069ef05ac12):
-        - namespace/functions; hash=0aacc6084dc2e2cc
+00:additional_tools/developer (4; hash=716ef2b52d02dd1b):
+        - namespace/functions; hash=b78df716d738488b
           - function/exec_command
           - function/write_stdin
           - function/view_image

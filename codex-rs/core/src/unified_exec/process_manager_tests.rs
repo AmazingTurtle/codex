@@ -424,8 +424,14 @@ async fn output_collection_stays_bounded_across_repeated_drains() {
     assert_eq!(output.output_buffer.lock().await.transcript, expected);
 }
 
-#[tokio::test]
-async fn output_collection_preserves_omissions_from_drained_buffer() {
+#[test_case::test_case(false, false; "unpaused")]
+#[test_case::test_case(true, false; "exited_before_another_approval")]
+#[test_case::test_case(true, true; "exits_during_another_approval")]
+#[tokio::test(start_paused = true)]
+async fn output_collection_preserves_omissions_from_drained_buffer(
+    paused: bool,
+    exit_after_collection_starts: bool,
+) {
     let mut buffered_output = OutputBuffers::<10>::default();
     buffered_output.push_chunk(ExecOutputStream::Stdout, &[b'a'; 10]);
     buffered_output.push_chunk(ExecOutputStream::Stdout, b"overflow");
@@ -434,25 +440,38 @@ async fn output_collection_preserves_omissions_from_drained_buffer() {
     expected.push_chunk(b"overflow");
     let output_buffer = Arc::new(tokio::sync::Mutex::new(buffered_output));
     let output_notify = Arc::new(Notify::new());
+    let output_closed = CancellationToken::new();
+    output_closed.cancel();
+    let cancellation_token = CancellationToken::new();
+    if !exit_after_collection_starts {
+        cancellation_token.cancel();
+    }
+    let (pause, pause_state) = watch::channel(paused);
     let output = OutputHandles {
         output_buffer,
         output_notify,
-        output_closed: CancellationToken::new(),
-        cancellation_token: CancellationToken::new(),
+        output_closed,
+        cancellation_token: cancellation_token.clone(),
         collection_finished: CancellationToken::new(),
         drain_policy: OutputDrainPolicy::BoundedAfterExit,
     };
 
-    output.output_closed.cancel();
-    output.cancellation_token.cancel();
-    let collected = UnifiedExecProcessManager::collect_output_until_deadline(
+    let collect = UnifiedExecProcessManager::collect_output_until_deadline(
         &output,
-        /*pause_state*/ None,
+        Some(pause_state),
         Instant::now() + Duration::from_secs(1),
-    )
-    .await;
+    );
+    tokio::pin!(collect);
+    if exit_after_collection_starts {
+        assert!(futures::poll!(collect.as_mut()).is_pending());
+        cancellation_token.cancel();
+    }
+    let collected = tokio::time::timeout(Duration::from_secs(2), collect)
+        .await
+        .expect("exited output must drain while another execution awaits approval");
 
     assert_eq!(collected, expected);
+    assert_eq!(*pause.borrow(), paused);
 }
 
 #[tokio::test]
@@ -920,6 +939,7 @@ async fn pruning_does_not_evict_live_process_while_exited_process_is_finalizing(
                 process_id,
                 cwd: cwd.clone(),
                 initial_exec_command_active: Arc::new(AtomicBool::new(false)),
+                wake_on_exit: Arc::new(AtomicBool::new(false)),
                 hook_command: format!("command-{process_id}"),
                 tty: false,
                 environment_id: codex_exec_server::LOCAL_ENVIRONMENT_ID.to_string(),

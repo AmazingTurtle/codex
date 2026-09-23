@@ -17,8 +17,8 @@ Settings:
   stream_options: {"reasoning_summary_delivery":"sequential_cutoff"}
   tool_choice: "auto"
 -- request 1 (turn) --
-00:additional_tools/developer (6; hash=a85918cc78ff0124):
-        - namespace/functions; hash=e8a9058f7666fba7
+00:additional_tools/developer (6; hash=bd907197359c0639):
+        - namespace/functions; hash=51afa626cdba47a2
           - function/exec_command
           - function/write_stdin
           - function/view_image
@@ -82,8 +82,8 @@ Settings:
 ## Window 2 (after request 2: input repeated)
 Settings: same as window 1
 -- request 3 (turn) --
-00:additional_tools/developer (6; hash=a85918cc78ff0124):
-        - namespace/functions; hash=e8a9058f7666fba7
+00:additional_tools/developer (6; hash=bd907197359c0639):
+        - namespace/functions; hash=51afa626cdba47a2
           - function/exec_command
           - function/write_stdin
           - function/view_image
@@ -146,8 +146,8 @@ Settings: same as window 1
 ## Window 3 (after request 3: input repeated)
 Settings: same as window 1
 -- request 4 (turn) --
-00:additional_tools/developer (6; hash=a85918cc78ff0124):
-        - namespace/functions; hash=e8a9058f7666fba7
+00:additional_tools/developer (6; hash=bd907197359c0639):
+        - namespace/functions; hash=51afa626cdba47a2
           - function/exec_command
           - function/write_stdin
           - function/view_image

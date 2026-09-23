@@ -140,6 +140,7 @@ async fn exec_command_with_tty(
             process_id,
             cwd: cwd.clone().into(),
             initial_exec_command_active: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            wake_on_exit: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             hook_command: cmd.to_string(),
             tty,
             environment_id: codex_exec_server::LOCAL_ENVIRONMENT_ID.to_string(),
@@ -197,6 +198,9 @@ async fn exec_command_with_tty(
         entry
             .initial_exec_command_active
             .store(false, std::sync::atomic::Ordering::Release);
+        entry
+            .wake_on_exit
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 
     Ok(ExecCommandToolOutput {
@@ -515,7 +519,8 @@ async fn unified_exec_pause_blocks_yield_timeout() -> anyhow::Result<()> {
     let response = exec_command(
         &session,
         &turn,
-        "sleep 1 && echo unified-exec-done",
+        // Keep the process alive until after the yield timeout is observed.
+        r#"read -r line; printf '%s\n' "$line""#,
         /*yield_time_ms*/ 250,
         /*workdir*/ None,
     )
@@ -525,11 +530,22 @@ async fn unified_exec_pause_blocks_yield_timeout() -> anyhow::Result<()> {
         started.elapsed() >= Duration::from_secs(2),
         "pause should block the unified exec yield timeout"
     );
+    let process_id = response
+        .process_id
+        .expect("the command is waiting for input after the pause lifts");
+    let response = write_stdin(
+        &session,
+        &turn,
+        process_id,
+        "unified-exec-done\n",
+        /*yield_time_ms*/ 2_500,
+    )
+    .await?;
     assert!(
         response
             .truncated_output(DEFAULT_MAX_OUTPUT_TOKENS)
             .contains("unified-exec-done"),
-        "exec_command should wait for output after the pause lifts"
+        "the command should finish after receiving input"
     );
     assert!(
         response.process_id.is_none(),
@@ -612,6 +628,7 @@ async fn terminating_initial_exec_command_rechecks_initial_response_state() -> a
             process_id,
             cwd: cwd.into(),
             initial_exec_command_active: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            wake_on_exit: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             hook_command: "sleep 60".to_string(),
             tty: true,
             environment_id: codex_exec_server::LOCAL_ENVIRONMENT_ID.to_string(),
@@ -702,6 +719,7 @@ async fn terminating_during_stdin_poll_returns_exited_response(
             process_id,
             cwd: cwd.into(),
             initial_exec_command_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            wake_on_exit: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             hook_command: "sleep 60".to_string(),
             tty: true,
             environment_id: codex_exec_server::LOCAL_ENVIRONMENT_ID.to_string(),

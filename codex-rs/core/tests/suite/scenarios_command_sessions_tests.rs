@@ -5,10 +5,11 @@ use codex_protocol::openai_models::ConfigShellToolType;
 use codex_protocol::protocol::ThreadSettingsOverrides;
 use core_test_support::responses;
 use core_test_support::test_codex::TestCodexHarness;
+use core_test_support::wait_for_event_match;
 use pretty_assertions::assert_eq;
 
-// The watcher does not yield after sending ExecCommandEnd. A single worker lets it
-// drop the interaction guard before this task resumes and captures another snapshot.
+// A single worker keeps the watcher and lifecycle events ordered. Wait for the
+// automatic completion turn before submitting another prompt.
 #[tokio::test]
 async fn command_sessions_world_state_tracks_retained_processes() -> Result<()> {
     skip_if_no_network!(Ok(()));
@@ -77,6 +78,7 @@ text(result.output);"#
                 ev_completed("compact"),
             ]),
             sse(vec![ev_completed("after-compact")]),
+            sse(vec![ev_completed("command-completion")]),
             sse(vec![ev_completed("exited")]),
         ],
     )
@@ -106,10 +108,33 @@ text(result.output);"#
     // submit_turn restores the configured model, including write_stdin.
     test.submit_turn("Check the command after compaction with polling restored.")
         .await?;
+    let mut wake = test.codex.subscribe_wake_state();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        wake.wait_for(|state| state.waiting && state.pending_count == 1),
+    )
+    .await??;
     harness.write_file("release-command", "done").await?;
+    let completed = wait_for_event_match(&test.codex, |event| match event {
+        EventMsg::ExecCommandEnd(event) if event.process_id.as_ref() == Some(id) => {
+            Some(event.clone())
+        }
+        _ => None,
+    })
+    .await;
     wait_for_event(&test.codex, |event| {
-        matches!(event, EventMsg::ExecCommandEnd(event) if event.process_id.as_ref() == Some(id))
-    }).await;
+        matches!(event, EventMsg::TurnComplete(_))
+    })
+    .await;
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        wake.wait_for(|state| *state == codex_core::WakeState::default()),
+    )
+    .await??;
+    let completion_request = _mock.last_request().expect("automatic completion request");
+    assert!(completion_request.body_contains_text("<exec-command-completed"));
+    assert!(completion_request.body_contains_text("exit-code=\"7\""));
+    assert!(completion_request.body_contains_text("finished"));
     test.submit_turn("Check the command after it exits.")
         .await?;
 
@@ -176,13 +201,16 @@ text(result.output);"#
 
     // Command text is platform-specific; lifecycle assertions run on every native executor.
     if core_test_support::test_target_os() != core_test_support::TestTargetOs::Windows {
+        let snapshot = context_snapshot::format_request_history_snapshot(
+            "A Code Mode script drops its command handle. WorldState retains it while polling is unavailable, restores it after compaction, preserves exited results, clears drained sessions, and deletes stale handles after restart.",
+            &responses::received_responses_requests(server).await,
+            &ContextSnapshotOptions::default().rewrite_known_segments(),
+        );
+        // The executor's shell wrapper differs by host; its command and completion
+        // are verified above, while the snapshot retains the requested command.
         insta::assert_snapshot!(
             "command_sessions_world_state",
-            context_snapshot::format_request_history_snapshot(
-                "A Code Mode script drops its command handle. WorldState retains it while polling is unavailable, restores it after compaction, preserves exited results, clears drained sessions, and deletes stale handles after restart.",
-                &responses::received_responses_requests(server).await,
-                &ContextSnapshotOptions::default().rewrite_known_segments(),
-            )
+            snapshot.replace(&completed.command.join(" "), command),
         );
     }
     Ok(())
