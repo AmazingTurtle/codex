@@ -2974,6 +2974,31 @@ ZDOTDIR = "{}"
         );
         if request_extra_permissions {
             config.approvals_reviewer = ApprovalsReviewer::User;
+            // The test checkout may be under /tmp, which is writable by default.
+            // Keep the outside-path fixture outside the command sandbox.
+            let sandbox_policy = SandboxPolicy::WorkspaceWrite {
+                writable_roots: vec![],
+                network_access: true,
+                exclude_tmpdir_env_var: true,
+                exclude_slash_tmp: true,
+            };
+            config.workspace_roots_explicit = false;
+            let permission_profile = PermissionProfile::from_legacy_sandbox_policy_for_cwd(
+                &sandbox_policy,
+                config.cwd.as_path(),
+            );
+            config
+                .permissions
+                .can_set_permission_profile(&permission_profile)
+                .expect("set permission profile");
+            config
+                .permissions
+                .set_workspace_roots(vec![config.cwd.clone()]);
+            config
+                .permissions
+                .set_permission_profile(permission_profile)
+                .expect("set permission profile");
+            config.workspace_roots = config.permissions.workspace_roots().to_vec();
             config
                 .features
                 .enable(Feature::ExecPermissionApprovals)
