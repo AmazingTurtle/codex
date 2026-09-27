@@ -328,7 +328,9 @@ fn p384_certificate(signed_sha256: Arc<AtomicBool>) -> Result<RTCCertificate> {
 #[tokio::test]
 async fn installed_client_negotiates_with_passive_p384_server_signing_with_sha256() -> Result<()> {
     let signed_sha256 = Arc::new(AtomicBool::new(false));
-    check_negotiation([Server::Passive(p384_certificate(signed_sha256.clone())?)]).await?;
+    if !check_negotiation([Server::Passive(p384_certificate(signed_sha256.clone())?)]).await? {
+        return Ok(());
+    }
     assert!(
         signed_sha256.load(Ordering::Relaxed),
         "expected ECDSA/SHA-256 in ServerKeyExchange"
@@ -344,10 +346,29 @@ enum Server {
 
 #[tokio::test]
 async fn installed_client_negotiates_and_closes_over_udp_and_tcp() -> Result<()> {
-    check_negotiation([Server::Udp, Server::Tcp]).await
+    check_negotiation([Server::Udp, Server::Tcp]).await?;
+    Ok(())
 }
 
-async fn check_negotiation(servers: impl IntoIterator<Item = Server>) -> Result<()> {
+async fn check_negotiation(servers: impl IntoIterator<Item = Server>) -> Result<bool> {
+    let Some(bind_ip) = rtc::shared::ifaces::ifaces()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|interface| interface.addr.map(|address| address.ip()))
+        .find(|address| {
+            matches!(
+                address,
+                std::net::IpAddr::V4(address)
+                    if !address.is_loopback()
+                        && !address.is_unspecified()
+                        && !address.is_link_local()
+            )
+        })
+    else {
+        eprintln!("skipping installed voice client test: no usable IPv4 interface");
+        return Ok(false);
+    };
+    let bind_addr = std::net::SocketAddr::new(bind_ip, 0);
     let directory = tempfile::Builder::new()
         .prefix("voice package ")
         .tempdir()?;
@@ -380,9 +401,9 @@ async fn check_negotiation(servers: impl IntoIterator<Item = Server>) -> Result<
                     started,
                 }));
             let remote = if tcp {
-                builder.with_tcp_addrs(vec!["0.0.0.0:0"])
+                builder.with_tcp_addrs(vec![bind_addr])
             } else {
-                builder.with_udp_addrs(vec!["0.0.0.0:0"])
+                builder.with_udp_addrs(vec![bind_addr])
             }
             .build()
             .await?;
@@ -461,5 +482,5 @@ async fn check_negotiation(servers: impl IntoIterator<Item = Server>) -> Result<
                 )
             })?;
     }
-    Ok(())
+    Ok(true)
 }
