@@ -421,6 +421,7 @@ pub(crate) use statusline_reader::StatuslineReadEvent;
 pub(crate) mod statusline_state;
 use self::status_surface_commands::StatusSurfaceOverrides;
 mod streaming;
+mod wake_state;
 use self::status_surfaces::CachedProjectRootName;
 mod thread_usage;
 pub(crate) use self::thread_usage::ThreadUsageOutcome;

@@ -21,6 +21,7 @@ fn plan_test_session(thread_id: ThreadId) -> crate::session_state::ThreadSession
         confirmed_permissions: None,
         default_environment_cwd: None,
         daybreak_enabled: false,
+        wake_state: None,
         windows_sandbox_host: crate::app::WindowsSandboxHost::Local,
         thread_id,
         forked_from_id: None,

@@ -125,6 +125,13 @@ impl CodeModeWaitHandler {
                 let cell_id = codex_code_mode::CellId::new(args.cell_id);
                 let code_mode = &exec.session.services.code_mode_service;
                 let yielded = code_mode.dispatch_broker.yielded_cell(&cell_id);
+                let wake_guard = (!args.terminate).then(|| {
+                    exec.session.wake_tracker.wait_cell(
+                        &call_id,
+                        cell_id.as_str(),
+                        crate::wake_state::CellWait::ExplicitWait,
+                    )
+                });
                 let wait_response = if args.terminate {
                     code_mode
                         .terminate(codex_code_mode::TerminateRequest {
@@ -148,6 +155,7 @@ impl CodeModeWaitHandler {
                     telemetry.finish(/*success*/ false);
                     FunctionCallError::RespondToModel(error)
                 })?;
+                drop(wake_guard);
                 if let codex_code_mode::WaitOutcome::LiveCell(response) = &wait_response {
                     // Dispatch already records failed waits. Re-parsing {"cell_id": 5} during
                     // replay used to abort the whole trace, and even a valid string can name

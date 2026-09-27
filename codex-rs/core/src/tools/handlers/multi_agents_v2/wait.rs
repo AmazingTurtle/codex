@@ -85,12 +85,14 @@ impl Handler {
             .await;
 
         let wait_started = Instant::now();
+        let wake_guard = session.wake_tracker.wait(&call_id);
         let outcome = tokio::time::timeout(
             Duration::from_millis(timeout_ms as u64),
             wait_for_activity(activity_rx, pending_activity),
         )
         .await
         .unwrap_or(WaitOutcome::TimedOut);
+        drop(wake_guard);
         // A completed wait may wake for a message, user input, or its timeout.
         // Dropped waits do not have an observed outcome and are not included.
         turn.session_telemetry.record_duration(

@@ -143,6 +143,7 @@ impl ChatWidget {
         self.set_skills(/*skills*/ None);
         self.set_cloud_account_skills(Vec::new());
         self.session_network_proxy = session.network_proxy.clone();
+        self.set_wake_state(session.wake_state);
         let previous_thread_id = self.thread_id;
         // Initial thread setup can dismiss an account refresh before its model list arrives.
         let initial_refresh_pending =

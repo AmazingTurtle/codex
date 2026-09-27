@@ -259,6 +259,13 @@ impl ChatWidget {
         if self.mcp_startup_status.is_some() {
             return StatuslineStateRunState::Starting;
         }
+        if self
+            .status_state
+            .wake_state
+            .is_some_and(|state| state.waiting)
+        {
+            return StatuslineStateRunState::Waiting;
+        }
         if !self.bottom_pane.is_task_running() {
             return StatuslineStateRunState::Ready;
         }
