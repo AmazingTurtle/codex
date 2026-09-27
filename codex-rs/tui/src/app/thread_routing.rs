@@ -1392,6 +1392,7 @@ impl App {
                     &notification,
                     ServerNotification::ThreadStarted(_)
                         | ServerNotification::ThreadStatusChanged(_)
+                        | ServerNotification::ThreadWakeStateChanged(_)
                         | ServerNotification::ThreadReadStateChanged(_)
                         | ServerNotification::ThreadTokenUsageUpdated(_)
                         | ServerNotification::ThreadNameUpdated(_)

@@ -5063,6 +5063,7 @@ async fn session_configured_clears_goal_status_footer() {
         confirmed_permissions: None,
         default_environment_cwd: None,
         daybreak_enabled: false,
+        wake_state: None,
         windows_sandbox_host: crate::app::WindowsSandboxHost::Local,
         thread_id: ThreadId::new(),
         forked_from_id: None,

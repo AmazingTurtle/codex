@@ -4,7 +4,14 @@ use app_test_support::TestAppServer;
 use codex_app_server_protocol::ClientRequest;
 use codex_app_server_protocol::ItemStartedNotification;
 use codex_app_server_protocol::ThreadItemPayload;
+use codex_app_server_protocol::ThreadReadParams;
+use codex_app_server_protocol::ThreadReadResponse;
+use codex_app_server_protocol::ThreadResumeParams;
+use codex_app_server_protocol::ThreadResumeResponse;
 use codex_app_server_protocol::ThreadStartParams;
+use codex_app_server_protocol::ThreadStartResponse;
+use codex_app_server_protocol::ThreadWakeState;
+use codex_app_server_protocol::ThreadWakeStateChangedNotification;
 use codex_app_server_protocol::TurnStartParams;
 use codex_app_server_protocol::TurnStartResponse;
 use codex_app_server_protocol::UserInput as V2UserInput;
@@ -150,6 +157,146 @@ async fn clock_tools_emit_control_tool_analytics() -> Result<()> {
         json!({"total": calls.len(), "dynamic": 0})
     );
     assert_eq!(response_mock.requests().len(), calls.len());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sleep_publishes_wake_state_notifications_and_snapshots() -> Result<()> {
+    const CALL_ID: &str = "sleep-1";
+    const DURATION_MS: u64 = 43_200_000;
+
+    let server = responses::start_mock_server().await;
+    responses::mount_sse_sequence(
+        &server,
+        vec![responses::sse(vec![
+            responses::ev_response_created("resp-1"),
+            responses::ev_function_call_with_namespace(
+                CALL_ID,
+                "clock",
+                "sleep",
+                &json!({ "duration_ms": DURATION_MS }).to_string(),
+            ),
+            responses::ev_completed("resp-1"),
+        ])],
+    )
+    .await;
+
+    let codex_home = TempDir::new()?;
+    MockResponsesConfig::new(&server.uri())
+        .with_root_config("include_environment_context = false")
+        .with_provider_config("supports_websockets = false")
+        .with_extra_config("[features.current_time_reminder]\nenabled = true\nsleep_tool = true")
+        .write(codex_home.path())?;
+
+    let mut mcp = TestAppServer::builder()
+        .with_codex_home(codex_home.path())
+        .with_env_overrides(&[("OPENAI_API_KEY", None)])
+        .without_managed_config()
+        .build_initialized()
+        .await?;
+
+    let ThreadStartResponse { thread, .. } = mcp
+        .start_thread(ThreadStartParams {
+            model: Some("mock-model".to_string()),
+            ..Default::default()
+        })
+        .await?;
+
+    // Attaching a listener must publish a snapshot without a subsequent state
+    // transition; automatic attachments have no start/resume response fallback.
+    let initial_wake: ThreadWakeStateChangedNotification = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_notification("thread/wakeState/changed"),
+    )
+    .await??;
+    assert_eq!(
+        initial_wake,
+        ThreadWakeStateChangedNotification {
+            thread_id: thread.id.clone(),
+            wake_state: ThreadWakeState::default(),
+        }
+    );
+
+    let TurnStartResponse { turn, .. } = mcp
+        .request(|request_id| ClientRequest::TurnStart {
+            request_id,
+            params: TurnStartParams {
+                thread_id: thread.id.clone(),
+                client_user_message_id: None,
+                input: vec![V2UserInput::Text {
+                    text: "Sleep briefly".to_string(),
+                    text_elements: Vec::new(),
+                }],
+                ..Default::default()
+            },
+        })
+        .await?;
+
+    let _started = wait_for_sleep_started(&mut mcp, CALL_ID).await?;
+    let expected_wake = ThreadWakeState {
+        pending_count: 1,
+        waiting: true,
+    };
+    loop {
+        let update: ThreadWakeStateChangedNotification = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_notification("thread/wakeState/changed"),
+        )
+        .await??;
+        if update.wake_state == expected_wake {
+            assert_eq!(update.thread_id, thread.id);
+            break;
+        }
+    }
+    let read: ThreadReadResponse = mcp
+        .request(|request_id| ClientRequest::ThreadRead {
+            request_id,
+            params: ThreadReadParams {
+                thread_id: thread.id.clone(),
+                include_turns: false,
+            },
+        })
+        .await?;
+    assert_eq!(read.thread.wake_state, Some(expected_wake));
+    let resumed: ThreadResumeResponse = mcp
+        .request(|request_id| ClientRequest::ThreadResume {
+            request_id,
+            params: ThreadResumeParams {
+                thread_id: thread.id.clone(),
+                ..Default::default()
+            },
+        })
+        .await?;
+    assert_eq!(resumed.thread.wake_state, Some(expected_wake));
+
+    mcp.interrupt_turn_and_wait_for_aborted(
+        thread.id.clone(),
+        turn.id.clone(),
+        DEFAULT_READ_TIMEOUT,
+    )
+    .await?;
+    loop {
+        let update: ThreadWakeStateChangedNotification = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_notification("thread/wakeState/changed"),
+        )
+        .await??;
+        if update.wake_state == ThreadWakeState::default() {
+            assert_eq!(update.thread_id, thread.id);
+            break;
+        }
+    }
+    let read: ThreadReadResponse = mcp
+        .request(|request_id| ClientRequest::ThreadRead {
+            request_id,
+            params: ThreadReadParams {
+                thread_id: thread.id.clone(),
+                include_turns: false,
+            },
+        })
+        .await?;
+    assert_eq!(read.thread.wake_state, Some(ThreadWakeState::default()));
+    timeout(DEFAULT_READ_TIMEOUT, mcp.shutdown_gracefully()).await??;
     Ok(())
 }
 

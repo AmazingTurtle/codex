@@ -396,6 +396,13 @@ impl ToolCallRuntime {
                         session.services.elicitations.tool_results.subscribe(),
                     )
                 });
+                // Queued tools are not active work and must not hide runtime waits.
+                let cell = match &source {
+                    ToolCallSource::CodeMode { cell_id, .. } => Some(cell_id.clone()),
+                    ToolCallSource::Direct | ToolCallSource::DirectPlaintextMessage => None,
+                };
+                let _wake_tool_guard = session.wake_tracker.tool(&dispatch_call.call_id, cell);
+
                 let result = router
                     .dispatch_tool_call_with_state(
                         session,

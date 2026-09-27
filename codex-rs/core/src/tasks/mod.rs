@@ -442,6 +442,7 @@ impl Session {
         let task_for_run = Arc::clone(&task);
         let task_cancellation_token = cancellation_token.child_token();
         self.bind_input_transcription(&turn_context, &task_cancellation_token);
+        let wake_turn_guard = self.wake_tracker.turn();
         // Task-owned turn spans keep a core-owned span open for the
         // full task lifecycle after the submission dispatch span ends.
         let reasoning_effort = turn_context.effective_reasoning_effort_for_tracing();
@@ -531,6 +532,7 @@ impl Session {
                 )
                 .await;
             }
+            drop(wake_turn_guard);
             done_clone.notify_waiters();
         }
         .instrument(task_span);
@@ -698,8 +700,11 @@ impl Session {
             TurnAbortReason::Interrupted | TurnAbortReason::BudgetLimited
         ) {
             let guard = self.turn_start_lock.lock().await;
-            self.wake_generation
-                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            let generation = self
+                .wake_generation
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+                + 1;
+            self.wake_tracker.invalidate_commands(generation);
             Some(guard)
         } else {
             None
@@ -757,6 +762,10 @@ impl Session {
 
     /// Signal the matching task before waiting for an item that must precede TurnAborted.
     /// Publish the item even if its turn has already finished.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "serialize wake invalidation and active-turn removal with turn admission"
+    )]
     pub(crate) async fn abort_turn_if_active_with_publication(
         self: &Arc<Self>,
         turn_id: &str,
@@ -799,8 +808,11 @@ impl Session {
             TurnAbortReason::Interrupted | TurnAbortReason::BudgetLimited
         ) {
             self.mark_interrupted();
-            self.wake_generation
-                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            let generation = self
+                .wake_generation
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+                + 1;
+            self.wake_tracker.invalidate_commands(generation);
         }
         active.take()
     }
@@ -1202,8 +1214,11 @@ impl Session {
             reason,
             TurnAbortReason::Interrupted | TurnAbortReason::BudgetLimited
         ) {
-            self.wake_generation
-                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            let generation = self
+                .wake_generation
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+                + 1;
+            self.wake_tracker.invalidate_commands(generation);
             if active.as_ref().is_some_and(|turn| {
                 turn.task.is_some()
                     || (self.enabled(Feature::WakeOnAgentMessages) && turn.finishing.is_none())

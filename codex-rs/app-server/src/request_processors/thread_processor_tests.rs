@@ -1370,6 +1370,7 @@ mod thread_processor_behavior_tests {
             thread_id,
             connection_id,
             /*raw_events_enabled*/ false,
+            crate::request_processors::thread_lifecycle::ListenerStart::Immediate,
         )
         .await
         .expect("listener should attach to the test thread");

@@ -1125,8 +1125,7 @@ impl ChatWidget {
 
     /// Computes the compact runtime status label used by word-based status items.
     ///
-    /// Startup takes precedence over normal task states, and idle state renders
-    /// as `Ready` regardless of the last active status bucket.
+    /// Startup takes precedence; live runtime waits distinguish waiting from ready.
     pub(super) fn run_state_status_text(&self) -> String {
         self.status_line_run_state().to_string()
     }

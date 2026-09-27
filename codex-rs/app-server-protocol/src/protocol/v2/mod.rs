@@ -43,7 +43,9 @@ mod thread_usage;
 mod turn;
 mod turn_metadata;
 mod user_verification;
+mod wake_state;
 mod windows_sandbox;
+pub use wake_state::*;
 
 pub use account::*;
 pub use application::*;
