@@ -25,7 +25,10 @@ async fn cloud_exec_only_replaces_output_after_recovering_the_completed_turn() -
         let turn = PreparedTurn {
             session_id: None,
             input: input.clone(),
-            processor: Box::new(EventProcessorWithJsonOutput::new(Some(path.clone()))),
+            processor: Box::new(EventProcessorWithJsonOutput::new(
+                Some(path.clone()),
+                /*show_raw_agent_reasoning*/ false,
+            )),
             bound_output: Some(codex_exec_server::BoundOutput::open(&path)?),
         };
         let (client, mut commands, events) = CloudClient::channel(/*capacity*/ 1);

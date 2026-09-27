@@ -2,7 +2,8 @@
 source: tui/src/chatwidget/tests/slash_commands.rs
 expression: "normalize_snapshot_paths([working, sleeping, idle].join(\"\\n\\n\"))"
 ---
-• Working (2m 15s • esc to interrupt)
+• Working
+  (2m 15s • esc to interrupt)
 
 
 › Ask Codex to do anything
@@ -10,7 +11,8 @@ expression: "normalize_snapshot_paths([working, sleeping, idle].join(\"\\n\\n\")
   GPT-5.5 persistent · /tmp/project
   ? for shortcuts                                         ∞ Persistent (2m 15s)
 
-• Working (2m 15s • esc to interrupt)
+• Working
+  (2m 15s • esc to interrupt)
 
 
 › Ask Codex to do anything

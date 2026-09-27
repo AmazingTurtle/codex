@@ -208,7 +208,10 @@ pub(super) fn prepare(
         .map(codex_exec_server::BoundOutput::open)
         .transpose()?;
     let processor: Box<dyn EventProcessor> = if json {
-        Box::new(EventProcessorWithJsonOutput::new(last_message_file))
+        Box::new(EventProcessorWithJsonOutput::new(
+            last_message_file,
+            /*show_raw_agent_reasoning*/ false,
+        ))
     } else {
         let ansi = match color {
             cli::Color::Always => true,

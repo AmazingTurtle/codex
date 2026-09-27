@@ -1152,6 +1152,7 @@ impl ChatWidget {
                     self.reasoning_buffer.clear();
                     self.reasoning_header = None;
                     self.reasoning_summary_parts.clear();
+                    self.clear_active_reasoning_tail();
                     self.set_status_header(String::from("Working"));
                     let (accepted, _) = self
                         .submit_user_message_with_history_and_shell_escape_policy(

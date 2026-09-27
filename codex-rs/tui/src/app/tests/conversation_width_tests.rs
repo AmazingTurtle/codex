@@ -239,7 +239,7 @@ async fn split_status_lines_reflow_across_focus_switches() -> Result<()> {
         let frame = side_frame(&mut app, &mut tui, size)?;
         let prefix = frame
             .lines()
-            .find_map(|line| line.split_once("Working ("))
+            .find_map(|line| line.split_once("Working"))
             .expect("companion status")
             .0;
         assert_eq!(!prefix.trim().is_empty(), animations, "{frame}");

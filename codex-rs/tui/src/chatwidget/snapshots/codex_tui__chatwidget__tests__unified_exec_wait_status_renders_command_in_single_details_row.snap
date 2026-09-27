@@ -5,7 +5,8 @@ expression: normalize_snapshot_paths(rendered)
 • Running cargo test -p codex-core -- --exact
   │ some::very::long::test::name
 
-• Waiting for background terminal (0s • esc to …
+• Waiting for background terminal  · 1 backgrou…
+  (0s • esc to interrupt)
   └ cargo test -p codex-core -- --exact…
 
 
