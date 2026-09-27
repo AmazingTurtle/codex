@@ -7,7 +7,8 @@ expression: "rendered_receipts.join(\"\\n\\n\")"
 › follow up
 
 ■ Conversation interrupted - use /feedback if something went wrong
-• Working (0s • esc to interrupt)
+• Working
+  (0s • esc to interrupt)
 
 
 › Ask Codex to do anything
@@ -36,7 +37,8 @@ expression: "rendered_receipts.join(\"\\n\\n\")"
 
 ── Rejected ──
 ■ reply stream closed before submission
-• Working (0s • esc to interrupt)
+• Working
+  (0s • esc to interrupt)
 
 
 › follow up

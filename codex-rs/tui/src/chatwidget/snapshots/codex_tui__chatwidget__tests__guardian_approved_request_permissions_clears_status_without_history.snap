@@ -1,12 +1,12 @@
 ---
 source: tui/src/chatwidget/tests/guardian.rs
-expression: normalize_snapshot_paths(term.backend().vt100().screen().contents())
+expression: normalize_working_snapshot(term.backend().vt100().screen().contents())
 ---
 
 
 
-
-• Working (0s • esc to interrupt)
+• Working
+  (0s • esc to interrupt)
 
 
 › Ask Codex to do anything

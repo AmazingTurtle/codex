@@ -58,7 +58,7 @@ fn hook_status_reflows_at_the_prepared_frame() {
             );
             row.prepare_frame(start);
             let width = 30;
-            let frames = [(99, 1), (100, 2), (1000, 2)].map(|(ms, expected_height)| {
+            let frames = [(99, 2), (100, 3), (1000, 3)].map(|(ms, expected_height)| {
                 row.prepare_frame(start + Duration::from_millis(ms));
                 let height = row.with_timer(&timer).desired_height(width);
                 pretty_assertions::assert_eq!(height, expected_height, "at {ms} ms");

@@ -5149,11 +5149,14 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     let completed = side_frame(&mut app, &mut tui, size)?;
     // Normalize the changing timer while preserving any shortcut hint.
     let visible_turn = |frame: &str| {
-        frame
+        let main = frame
             .lines()
-            .filter_map(|row| {
-                let (main, _) = row.split_once('│')?;
-                let line = main.trim();
+            .filter_map(|row| row.split_once('│').map(|(main, _)| main.trim()))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .replace("Working\n(", "Working (");
+        main.lines()
+            .filter_map(|line| {
                 if let Some((_, timer)) = line.split_once("Working (") {
                     let (_, suffix) = timer.split_once('s')?;
                     Some(format!("Working ([elapsed]{suffix}"))

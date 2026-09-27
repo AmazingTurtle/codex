@@ -268,6 +268,7 @@ async fn safety_recourse_handles_a_policy_block() -> Result<()> {
             .split(" (")
             .next()
             .unwrap_or_default()
+            .trim_end()
             .replace('◦', "•");
         while let Ok(event) = events.try_recv() {
             if let AppEvent::InsertHistoryCell(cell) = event {

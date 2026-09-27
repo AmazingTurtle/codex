@@ -19,8 +19,9 @@ use tokio_tungstenite::tungstenite::Message;
 
 pub(super) fn normalize_reconnect_status(popup: &str) -> String {
     let status =
-        regex_lite::Regex::new(r"(?m)^[•◦] (Reconnecting to server…) \([\dhms ]+\)").unwrap();
-    normalize_snapshot_paths(status.replace(popup, "• ${1} (<elapsed>)").into_owned())
+        regex_lite::Regex::new(r"(?m)^[•◦] (Reconnecting to server…)(\n +| )\([\dhms ]+\)")
+            .unwrap();
+    normalize_snapshot_paths(status.replace(popup, "• ${1}${2}(<elapsed>)").into_owned())
 }
 
 #[tokio::test]

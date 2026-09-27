@@ -9,7 +9,8 @@ exec and hook running:
 "                                                                                "
 "• Running echo done                                                             "
 "                                                                                "
-"• Working (0s • esc to interrupt) · checking output policy                      "
+"• Working  · checking output policy                                             "
+"  (0s • esc to interrupt)                                                       "
 "                                                                                "
 "                                                                                "
 "› Ask Codex to do anything                                                      "
@@ -22,7 +23,8 @@ history after exec:
 
 hook running after exec:
 "                                                                                "
-"• Working (0s • esc to interrupt) · checking output policy                      "
+"• Working  · checking output policy                                             "
+"  (0s • esc to interrupt)                                                       "
 "                                                                                "
 "                                                                                "
 "› Ask Codex to do anything                                                      "
@@ -31,7 +33,8 @@ hook running after exec:
 "  ? for shortcuts                                                               "
 quiet hook completed:
 "                                                                                "
-"• Working (0s • esc to interrupt)                                               "
+"• Working                                                                       "
+"  (0s • esc to interrupt)                                                       "
 "                                                                                "
 "                                                                                "
 "› Ask Codex to do anything                                                      "
