@@ -29,6 +29,7 @@ use std::sync::Arc;
 pub(crate) struct StepSettings {
     /// Trusted host country captured for requests issued with these settings.
     pub(crate) request_country: RequestCountry,
+    pub(crate) long_context: bool,
     pub(crate) collaboration_mode: CollaborationMode,
     /// Only thread updates and resume checkpoints use this value. A turn-only
     /// model switch inherits the active effort like any other turn update.
@@ -166,12 +167,15 @@ impl ResolvedStepSettings {
         features: &Features,
     ) -> ConstraintResult<Self> {
         let selected = self.selected.apply(update, constraints)?;
-        let model_info =
-            if selected.collaboration_mode.model() == self.selected.collaboration_mode.model() {
-                Arc::clone(&self.model_info)
-            } else {
-                Arc::new(selected.resolve_model_info(models_manager, overrides).await)
-            };
+        let model_info = if selected.collaboration_mode.model()
+            == self.selected.collaboration_mode.model()
+            && selected.personality == self.selected.personality
+            && selected.long_context == self.selected.long_context
+        {
+            Arc::clone(&self.model_info)
+        } else {
+            Arc::new(selected.resolve_model_info(models_manager, overrides).await)
+        };
         let mut next = Self::new(Arc::new(selected), model_info, features);
         next.mcp_approvals_reviewer_override = update
             .approvals_reviewer
@@ -235,6 +239,7 @@ impl ModelInfoOverrides {
         personality: Option<Personality>,
     ) -> ModelsManagerConfig {
         ModelsManagerConfig {
+            long_context: false,
             model_context_window: self.context_window,
             model_auto_compact_token_limit: self.auto_compact_token_limit,
             tool_output_token_limit: self.tool_output_token_limit,
@@ -254,6 +259,7 @@ impl ModelInfoOverrides {
 pub(crate) struct StepSettingsUpdate {
     /// Omission preserves the runtime country.
     pub(crate) request_country: Option<RequestCountry>,
+    pub(crate) long_context: Option<bool>,
     pub(crate) model: Option<String>,
     pub(crate) effort: Option<Option<ReasoningEffort>>,
     /// A complete collaboration mode takes precedence over model and effort edits.
@@ -290,7 +296,8 @@ impl StepSettings {
         models_manager: &dyn ModelsManager,
         overrides: &ModelInfoOverrides,
     ) -> CatalogModel {
-        let config = overrides.models_manager_config(self.personality);
+        let mut config = overrides.models_manager_config(self.personality);
+        config.long_context = self.long_context;
         models_manager
             .get_model_info(self.collaboration_mode.model(), &config)
             .await
@@ -306,6 +313,9 @@ impl StepSettings {
         let mut next = self.clone();
         if let Some(request_country) = &update.request_country {
             next.request_country.clone_from(request_country);
+        }
+        if let Some(long_context) = update.long_context {
+            next.long_context = long_context;
         }
         next.collaboration_mode = update.collaboration_mode.clone().unwrap_or_else(|| {
             self.collaboration_mode.with_updates(

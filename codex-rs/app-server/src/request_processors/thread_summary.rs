@@ -69,6 +69,7 @@ pub(super) fn thread_settings_from_config_snapshot(
     config_snapshot: &ThreadConfigSnapshot,
 ) -> Result<ThreadSettings, JSONRPCErrorError> {
     Ok(ThreadSettings {
+        long_context: config_snapshot.long_context,
         disabled_plugin_ids: config_snapshot.disabled_plugin_ids.clone(),
         cwd: thread_cwd_for_api(config_snapshot.cwd())?,
         environments: Some(

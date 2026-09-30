@@ -5,6 +5,7 @@
 //! dispatch step and records the staged entry once the command has been handled, so
 //! slash-command recall follows the same submitted-input rule as ordinary text.
 
+use super::long_context::LongContextCommand;
 use super::*;
 use crate::app::WindowsSandboxHost;
 use crate::app_event::ManagedWorktreeMode;
@@ -460,6 +461,9 @@ impl ChatWidget {
             }
             SlashCommand::Plan => {
                 self.apply_plan_slash_command();
+            }
+            SlashCommand::LongContext => {
+                self.request_long_context_change(LongContextCommand::Toggle)
             }
             SlashCommand::Goal => {
                 if !self.config.features.enabled(Feature::Goals) {
@@ -925,8 +929,7 @@ impl ChatWidget {
                         );
                         return;
                     };
-                    let quota_request =
-                        self.should_prefetch_rate_limits().then(uuid::Uuid::new_v4);
+                    let quota_request = self.should_prefetch_rate_limits().then(uuid::Uuid::new_v4);
                     self.add_all_account_status_output(request_id, quota_request);
                     if let Some(quota_request_id) = quota_request {
                         self.app_event_tx.send(AppEvent::RefreshRateLimits {
@@ -1089,6 +1092,12 @@ impl ChatWidget {
                     self.emit_raw_output_mode_changed(/*enabled*/ false);
                 }
                 _ => self.add_error_message(RAW_USAGE.to_string()),
+            },
+            SlashCommand::LongContext => match trimmed.to_ascii_lowercase().as_str() {
+                "" => self.request_long_context_change(LongContextCommand::Toggle),
+                "on" => self.request_long_context_change(LongContextCommand::On),
+                "off" => self.request_long_context_change(LongContextCommand::Off),
+                _ => self.add_error_message("Usage: /long-context [on|off]".to_string()),
             },
             SlashCommand::Rename if !trimmed.is_empty() => {
                 if !self.ensure_thread_rename_allowed() {
@@ -1487,6 +1496,7 @@ impl ChatWidget {
             | SlashCommand::Raw
             | SlashCommand::Vim
             | SlashCommand::Daybreak
+            | SlashCommand::LongContext
             | SlashCommand::Diff
             | SlashCommand::App
             | SlashCommand::Rename

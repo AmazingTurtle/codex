@@ -55,6 +55,7 @@ impl LaunchOverrides {
                 matches!(
                     key.as_str(),
                     "allow_login_shell"
+                        | "long_context"
                         | "default_permissions"
                         | "features"
                         | "network"

@@ -3628,6 +3628,10 @@
         "null"
       ]
     },
+    "longContext": {
+      "default": false,
+      "type": "boolean"
+    },
     "model": {
       "type": "string"
     },

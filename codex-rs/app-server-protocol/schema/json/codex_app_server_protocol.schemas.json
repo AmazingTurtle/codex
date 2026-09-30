@@ -5077,6 +5077,26 @@
           "properties": {
             "method": {
               "enum": [
+                "thread/wakeState/changed"
+              ],
+              "title": "Thread/wakeState/changedNotificationMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/v2/ThreadWakeStateChangedNotification"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "title": "Thread/wakeState/changedNotification",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "enum": [
                 "thread/archived"
               ],
               "title": "Thread/archivedNotificationMethod",
@@ -10806,6 +10826,12 @@
           "instructions": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "long_context": {
+            "type": [
+              "boolean",
               "null"
             ]
           },
@@ -17520,6 +17546,11 @@
               "$ref": "#/definitions/v2/ReasoningEffortOption"
             },
             "type": "array"
+          },
+          "supportsLongContext": {
+            "default": false,
+            "description": "Whether the catalog advertises an opt-in larger context window.",
+            "type": "boolean"
           },
           "supportsPersonality": {
             "default": false,
@@ -24457,6 +24488,10 @@
             },
             "type": "array"
           },
+          "longContext": {
+            "default": false,
+            "type": "boolean"
+          },
           "model": {
             "type": "string"
           },
@@ -27326,6 +27361,10 @@
               "null"
             ]
           },
+          "longContext": {
+            "default": false,
+            "type": "boolean"
+          },
           "model": {
             "type": "string"
           },
@@ -27834,6 +27873,11 @@
               }
             ]
           },
+          "longContext": {
+            "default": false,
+            "description": "Requested selection; models without a larger window keep their normal limits.",
+            "type": "boolean"
+          },
           "model": {
             "type": "string"
           },
@@ -28114,6 +28158,10 @@
               "$ref": "#/definitions/v2/LegacyAppPathString"
             },
             "type": "array"
+          },
+          "longContext": {
+            "default": false,
+            "type": "boolean"
           },
           "model": {
             "type": "string"

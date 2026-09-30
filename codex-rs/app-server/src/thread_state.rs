@@ -495,6 +495,7 @@ mod tests {
 
     fn thread_settings(model: &str) -> ThreadSettings {
         ThreadSettings {
+            long_context: false,
             disabled_plugin_ids: Vec::new(),
             environments: Some(Vec::new()),
             cwd: AbsolutePathBuf::from_absolute_path("/tmp")

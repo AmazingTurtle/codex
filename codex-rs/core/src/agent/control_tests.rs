@@ -2698,6 +2698,7 @@ async fn spawn_agent_fork_from_paginated_parent_uses_model_context_prefix(
                     thread_settings: ThreadSettingsSnapshot {
                         spawn_environment_ids: None,
                         spawn_service_tier_override: None,
+                        long_context: None,
                         disabled_plugin_ids: Vec::new(),
                         guardian_retention: None,
                         model: "parent-only-model".to_string(),
