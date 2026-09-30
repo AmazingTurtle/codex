@@ -765,6 +765,7 @@ mod tests {
                 thread_settings: ThreadSettingsSnapshot {
                     spawn_environment_ids: None,
                     spawn_service_tier_override: None,
+                    long_context: None,
                     disabled_plugin_ids: Vec::new(),
                     guardian_retention: None,
                     model: "gpt-5.2-codex".to_string(),

@@ -5160,6 +5160,7 @@ pub(crate) async fn make_session_configuration_for_tests() -> SessionConfigurati
         environments: Vec::new(),
         step_settings: Arc::new(StepSettings {
             request_country: RequestCountry::default(),
+            long_context: false,
             collaboration_mode,
             effort_before_override: None,
             reasoning_summary: config.model_reasoning_summary,
@@ -6826,6 +6827,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         ),
         step_settings: Arc::new(StepSettings {
             request_country: RequestCountry::default(),
+            long_context: false,
             collaboration_mode,
             effort_before_override: None,
             reasoning_summary: config.model_reasoning_summary,
@@ -7192,6 +7194,7 @@ async fn make_session_with_config_and_rx(
         ),
         step_settings: Arc::new(StepSettings {
             request_country: RequestCountry::default(),
+            long_context: false,
             collaboration_mode,
             effort_before_override: None,
             reasoning_summary: config.model_reasoning_summary,
@@ -7338,6 +7341,7 @@ async fn make_session_with_history_source_and_agent_control_and_rx(
         ),
         step_settings: Arc::new(StepSettings {
             request_country: RequestCountry::default(),
+            long_context: false,
             collaboration_mode,
             effort_before_override: None,
             reasoning_summary: config.model_reasoning_summary,
@@ -9136,6 +9140,7 @@ where
         ),
         step_settings: Arc::new(StepSettings {
             request_country: RequestCountry::default(),
+            long_context: false,
             collaboration_mode,
             effort_before_override: None,
             reasoning_summary: config.model_reasoning_summary,
@@ -9484,6 +9489,7 @@ pub(super) async fn make_thread_for_session(
 ) -> (crate::CodexThread, async_channel::Receiver<Box<Submission>>) {
     let rollout_path = session.current_rollout_path().await.expect("rollout path");
     let event = SessionConfiguredEvent {
+        long_context: false,
         session_id: session.session_id(),
         thread_id: session.thread_id(),
         forked_from_id: None,

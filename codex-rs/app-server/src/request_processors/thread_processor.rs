@@ -1934,6 +1934,7 @@ impl ThreadRequestProcessor {
 
         let response = ThreadStartResponse {
             isolated_dynamic_tools,
+            long_context: config_snapshot.long_context,
             thread: thread.clone(),
             disabled_plugin_ids: config_snapshot.disabled_plugin_ids,
             model: config_snapshot.model,
@@ -4870,6 +4871,7 @@ impl ThreadRequestProcessor {
 
                 let thread_originator = config_snapshot.originator.clone();
                 let response = ThreadResumeResponse {
+                    long_context: config_snapshot.long_context,
                     thread,
                     disabled_plugin_ids: config_snapshot.disabled_plugin_ids,
                     model: session_configured.model,
@@ -6266,6 +6268,7 @@ impl ThreadRequestProcessor {
         let thread_originator = config_snapshot.originator.clone();
         let turns = std::mem::take(&mut thread.turns);
         let response = ThreadForkResponse {
+            long_context: config_snapshot.long_context,
             thread: Thread {
                 turns,
                 ..thread.clone()

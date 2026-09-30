@@ -683,6 +683,8 @@ impl ChatWidget {
         self.current_cwd = cwd;
         self.set_model_provider(&settings.model_provider);
         self.set_daybreak_enabled(self.daybreak_enabled);
+        self.config.long_context = settings.long_context;
+        self.set_service_tier(settings.service_tier.clone());
         if let Err(err) = self
             .config
             .permissions

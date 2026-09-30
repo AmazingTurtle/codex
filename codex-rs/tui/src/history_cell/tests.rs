@@ -571,6 +571,7 @@ fn session_configured_event(model: &str) -> ThreadSessionState {
         confirmed_permissions: None,
         default_environment_cwd: None,
         daybreak_enabled: false,
+        long_context: false,
         wake_state: None,
         windows_sandbox_host: crate::app::WindowsSandboxHost::Local,
         thread_id: ThreadId::new(),

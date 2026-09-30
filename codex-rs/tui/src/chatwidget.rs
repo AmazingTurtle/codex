@@ -399,6 +399,7 @@ pub(crate) use replay::CloudReplayCorrections;
 mod review;
 mod review_popups;
 use self::review::ReviewState;
+mod long_context;
 mod safety_buffering;
 mod safety_recourse;
 mod service_tiers;

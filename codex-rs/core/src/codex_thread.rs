@@ -141,6 +141,7 @@ pub struct ThreadConfigSnapshot {
     pub request_country: RequestCountry,
     /// Host data inherited by future turns; not included in persisted settings.
     pub turn_extension_init: codex_extension_api::ExtensionDataInit,
+    pub long_context: bool,
     pub model: String,
     pub model_provider_id: String,
     pub service_tier: Option<String>,
@@ -210,6 +211,7 @@ pub struct CodexThreadSettingsOverrides {
     /// Replaces the data captured by future turns. Omission preserves it.
     pub turn_extension_init: Option<codex_extension_api::ExtensionDataInit>,
     pub environments: Option<TurnEnvironmentRequests>,
+    pub long_context: Option<bool>,
     pub runtime_workspace_roots: Option<Vec<AbsolutePathBuf>>,
     pub profile_workspace_roots: Option<Vec<ProfileWorkspaceRoot>>,
     pub approval_policy: Option<AskForApproval>,
@@ -1161,6 +1163,7 @@ impl CodexThread {
             request_country,
             turn_extension_init,
             environments: environment_requests,
+            long_context,
             runtime_workspace_roots,
             profile_workspace_roots,
             approval_policy,
@@ -1183,6 +1186,7 @@ impl CodexThread {
             turn_extension_init,
             step_settings: StepSettingsUpdate {
                 request_country,
+                long_context,
                 model,
                 effort,
                 collaboration_mode,

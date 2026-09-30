@@ -111,6 +111,7 @@ pub(crate) struct ThreadSessionState {
     /// Only server responses and notifications populate this. The execution fields below
     /// may include local overrides or defaults borrowed from another thread.
     pub(crate) confirmed_permissions: Option<Arc<ConfirmedPermissions>>,
+    pub(crate) long_context: bool,
     pub(crate) approval_policy: AskForApproval,
     pub(crate) approvals_reviewer: codex_protocol::config_types::ApprovalsReviewer,
     /// Permission snapshot used to restore widget configuration. Legacy app-server

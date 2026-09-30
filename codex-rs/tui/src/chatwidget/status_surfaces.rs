@@ -934,6 +934,13 @@ impl ChatWidget {
                 })
             }
             StatusLineItem::RawOutput => self.raw_output_mode().then(|| "raw output".to_string()),
+            StatusLineItem::LongContext => Some(if !self.model_supports_long_context() {
+                "Long unavailable".to_string()
+            } else if self.config.long_context {
+                "Long on".to_string()
+            } else {
+                "Long off".to_string()
+            }),
             StatusLineItem::ThreadName => {
                 self.status_surface_thread_label(/*fallback*/ None, /*max_chars*/ None)
             }
@@ -985,6 +992,7 @@ impl ChatWidget {
             StatusSurfacePreviewItem::SessionId => StatusLineItem::SessionId,
             StatusSurfacePreviewItem::FastMode => StatusLineItem::FastMode,
             StatusSurfacePreviewItem::Daybreak => StatusLineItem::Daybreak,
+            StatusSurfacePreviewItem::LongContext => StatusLineItem::LongContext,
             StatusSurfacePreviewItem::RawOutput => StatusLineItem::RawOutput,
             StatusSurfacePreviewItem::WorkspaceHeadline => StatusLineItem::WorkspaceHeadline,
             StatusSurfacePreviewItem::Model => StatusLineItem::ModelName,
@@ -1100,7 +1108,12 @@ impl ChatWidget {
             .filter(|_| selected == self.accepted_model())
             .map(|tier| format!(" {tier}"))
             .unwrap_or_default();
-        format!("{model} {label}{service_tier_label}")
+        let long_context_label = if self.long_context_active() {
+            " long"
+        } else {
+            ""
+        };
+        format!("{model} {label}{service_tier_label}{long_context_label}")
     }
 
     pub(super) fn processing_tier_display_name(&self) -> Option<&str> {

@@ -74,6 +74,7 @@ impl App {
                 model: self.chat_widget.current_model().to_string(),
                 model_provider_id: self.config.model_provider_id.clone(),
                 service_tier: self.chat_widget.current_service_tier().map(str::to_string),
+                long_context: self.chat_widget.config_ref().long_context,
                 approval_policy: AskForApproval::from(
                     self.config.permissions.approval_policy.value(),
                 ),
@@ -181,6 +182,7 @@ mod tests {
             )),
             default_environment_cwd: None,
             daybreak_enabled: false,
+            long_context: false,
             wake_state: None,
             windows_sandbox_host: crate::app::WindowsSandboxHost::Local,
             thread_id,
