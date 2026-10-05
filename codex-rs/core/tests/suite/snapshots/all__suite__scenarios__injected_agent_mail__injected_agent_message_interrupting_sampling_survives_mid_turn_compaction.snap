@@ -90,4 +90,5 @@ Scenario: An injected agent message that interrupts sampling is included in the 
 04:message/user:
     <COMPACTION_SUMMARY>
     AUTO_COMPACT_SUMMARY
-05:agent_message
+05:message/user:
+    Use the completed worker result.

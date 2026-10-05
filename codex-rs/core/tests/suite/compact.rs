@@ -5442,11 +5442,23 @@ async fn manual_compact_twice_preserves_latest_user_messages() {
     wait_for_event(&codex, |ev| matches!(ev, EventMsg::TurnComplete(_))).await;
 
     let requests = responses_mock.requests();
+    // Non-OpenAI requests use standard user messages while persisted history
+    // retains the original injected agent item.
+    let projected_mail = json!({"type": "message", "role": "user", "content": mail["content"]});
+    let retained_mail = |request: &core_test_support::responses::ResponsesRequest| {
+        request.body_json()["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["content"] == mail["content"])
+            .cloned()
+            .collect::<Vec<_>>()
+    };
     assert_eq!(
-        responses::strip_metadata_from_json(json!(requests[2].inputs_of_type("agent_message"))),
-        json!([mail]),
+        responses::strip_metadata_from_json(json!(retained_mail(&requests[2]))),
+        json!([projected_mail])
     );
-    assert!(requests[4].inputs_of_type("agent_message").is_empty());
+    assert!(retained_mail(&requests[4]).is_empty());
     assert_eq!(
         requests.len(),
         5,

@@ -345,16 +345,19 @@ async fn board_tools_share_multi_agent_namespace(
             "completed"
         );
     }
+    // Better Codex sends agent messages to non-OpenAI providers as standard user messages.
     let delivered_items = delivered
         .requests()
         .into_iter()
         .flat_map(|request| {
-            request
-                .inputs_of_type("agent_message")
+            let thread_id = request.header("thread-id");
+            ["agent_message", "message"]
                 .into_iter()
+                .flat_map(|kind| request.inputs_of_type(kind))
                 .map(responses::strip_metadata_from_json)
                 .map(responses::strip_response_item_ids_from_json)
-                .map(move |item| (request.header("thread-id"), item))
+                .map(|item| (thread_id.clone(), item))
+                .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
     for (text, post) in posts {
@@ -364,7 +367,7 @@ async fn board_tools_share_multi_agent_namespace(
             post["thread_id"].as_str().context("thread id")?,
         );
         let expected = json!({
-            "type":"agent_message","author":"/root","recipient":"/root/worker",
+            "type":"message","role":"user",
             "content":[{"type":"input_text","text":notification}]
         });
         assert_eq!(

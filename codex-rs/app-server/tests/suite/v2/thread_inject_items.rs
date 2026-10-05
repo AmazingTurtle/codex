@@ -160,6 +160,11 @@ async fn thread_inject_items_adds_raw_response_items_to_thread_history(
         .await?;
     let _: ThreadInjectItemsResponse =
         timeout(DEFAULT_READ_TIMEOUT, mcp.read_response(inject_req)).await??;
+    let projected_agent_mail = json!({
+        "type": "message",
+        "role": "user",
+        "content": [{"type": "input_text", "text": "The report is ready."}],
+    });
     if wake_on_agent_messages {
         timeout(
             DEFAULT_READ_TIMEOUT,
@@ -169,11 +174,12 @@ async fn thread_inject_items_adds_raw_response_items_to_thread_history(
         assert_eq!(
             response_mock
                 .single_request()
-                .inputs_of_type("agent_message")
+                .inputs_of_type("message")
                 .into_iter()
                 .map(strip_response_item_ids_from_json)
+                .filter(|item| item["content"] == projected_agent_mail["content"])
                 .collect::<Vec<_>>(),
-            vec![serde_json::to_value(&agent_mail)?],
+            vec![projected_agent_mail.clone()],
         );
     } else {
         assert!(response_mock.requests().is_empty());
@@ -341,13 +347,20 @@ async fn thread_inject_items_adds_raw_response_items_to_thread_history(
         .into_iter()
         .map(strip_response_item_ids_from_json)
         .collect();
+    // Non-OpenAI requests use standard user messages while persisted history
+    // retains the original injected agent item verified above.
+    assert!(
+        model_input
+            .iter()
+            .all(|item| item["type"] != "agent_message")
+    );
     assert_eq!(
         model_input
             .iter()
-            .filter(|item| item["type"] == "agent_message")
+            .filter(|item| item["content"] == projected_agent_mail["content"])
             .cloned()
             .collect::<Vec<_>>(),
-        vec![serde_json::to_value(&agent_mail)?],
+        vec![projected_agent_mail],
     );
     assert!(
         model_input

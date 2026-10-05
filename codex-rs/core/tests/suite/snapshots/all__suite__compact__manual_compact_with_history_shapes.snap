@@ -37,7 +37,9 @@ Scenario: Manual /compact with prior user history compacts existing history and 
     first manual turn
 04:message/assistant:
     FIRST_REPLY
-05:agent_message
+05:message/user:
+    Message Type: FINAL_ANSWER
+    The worker found a release blocker.
 06:message/user:
     <SUMMARIZATION_PROMPT>
 
@@ -59,7 +61,9 @@ Scenario: Manual /compact with prior user history compacts existing history and 
 04:message/user:
     <COMPACTION_SUMMARY>
     FIRST_MANUAL_SUMMARY
-05:agent_message
+05:message/user:
+    Message Type: FINAL_ANSWER
+    The worker found a release blocker.
 06:message/user:
     second manual turn
 
@@ -81,7 +85,9 @@ Scenario: Manual /compact with prior user history compacts existing history and 
 04:message/user:
     <COMPACTION_SUMMARY>
     FIRST_MANUAL_SUMMARY
-05:agent_message
+05:message/user:
+    Message Type: FINAL_ANSWER
+    The worker found a release blocker.
 06:message/user:
     second manual turn
 07:message/assistant:

@@ -793,10 +793,11 @@ enabled_tools = []
         })],
     );
     for message in ["Unread note for later", "Continue the child task"] {
+        // Better Codex sends agent messages to non-OpenAI providers as standard messages.
         assert_eq!(
-            child_requests[2]
-                .inputs_of_type("agent_message")
-                .iter()
+            ["agent_message", "message"]
+                .into_iter()
+                .flat_map(|kind| child_requests[2].inputs_of_type(kind))
                 .filter(|item| item.to_string().contains(message))
                 .count(),
             1,
