@@ -48,6 +48,7 @@ async fn load_config_rejects_missing_agent_role_config_file() -> std::io::Result
             roles: BTreeMap::from([(
                 "researcher".to_string(),
                 AgentRoleToml {
+                    profile: None,
                     description: Some("Research role".to_string()),
                     config_file: Some(missing_path.abs()),
                     nickname_candidates: None,
@@ -204,6 +205,7 @@ nickname_candidates = ["Noether"]
     assert_eq!(
         config.agent_roles["researcher"],
         AgentRoleConfig {
+            profile: None,
             description: Some("Role metadata from file".to_string()),
             config_file: Some(role_config_path),
             nickname_candidates: Some(vec!["Hypatia".to_string()]),
@@ -482,6 +484,7 @@ nickname_candidates = ["Atlas"]
     assert_eq!(
         config.agent_roles["researcher"],
         AgentRoleConfig {
+            profile: None,
             description: Some("Research role".to_string()),
             config_file: Some(researcher_path),
             nickname_candidates: Some(vec!["Hypatia".to_string(), "Noether".to_string()]),
@@ -490,6 +493,7 @@ nickname_candidates = ["Atlas"]
     assert_eq!(
         config.agent_roles["reviewer"],
         AgentRoleConfig {
+            profile: None,
             description: Some("Review role".to_string()),
             config_file: Some(reviewer_path),
             nickname_candidates: Some(vec!["Atlas".to_string()]),
@@ -680,6 +684,7 @@ model = "gpt-5.2"
     assert_eq!(
         config.agent_roles["researcher"],
         AgentRoleConfig {
+            profile: None,
             description: Some("Research role from file".to_string()),
             config_file: Some(standalone_agents_dir.join("researcher.toml")),
             nickname_candidates: Some(vec!["Hypatia".to_string()]),
@@ -688,6 +693,7 @@ model = "gpt-5.2"
     assert_eq!(
         config.agent_roles["critic"],
         AgentRoleConfig {
+            profile: None,
             description: Some("Critic role from config".to_string()),
             config_file: Some(home_agents_dir.join("critic.toml")),
             nickname_candidates: Some(vec!["Ada".to_string()]),
@@ -756,6 +762,7 @@ model = "gpt-5-mini"
     assert_eq!(
         config.agent_roles["researcher"],
         AgentRoleConfig {
+            profile: None,
             description: Some("Research role from config".to_string()),
             config_file: Some(standalone_agents_dir.join("researcher.toml")),
             nickname_candidates: Some(vec!["Hypatia".to_string()]),

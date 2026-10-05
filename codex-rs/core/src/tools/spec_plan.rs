@@ -64,6 +64,7 @@ use crate::tools::handlers::tool_search_spec::ToolSearchSourceListing;
 use crate::tools::handlers::view_image_spec::ViewImageToolOptions;
 use crate::tools::hosted_spec::WebSearchToolOptions;
 use crate::tools::hosted_spec::create_web_search_tool;
+use crate::tools::multi_agent_tool::AgentMessageTransport;
 use crate::tools::multi_agent_tool::multi_agent_v2_handler;
 use crate::tools::registry::NativeReview;
 use crate::tools::registry::RegisteredTool;
@@ -922,6 +923,9 @@ fn model_allows_delegation(turn_context: &TurnContext, model_info: &ModelInfo) -
 }
 
 fn collab_tools_enabled(turn_context: &TurnContext, model_info: &ModelInfo) -> bool {
+    if crate::agent::profile::is_leaf_worker(&turn_context.config, &turn_context.session_source) {
+        return false;
+    }
     match turn_context.multi_agent_version {
         MultiAgentVersion::Disabled => false,
         MultiAgentVersion::V1 => !exceeds_thread_spawn_depth_limit(
@@ -944,7 +948,7 @@ fn collab_tools_enabled(turn_context: &TurnContext, model_info: &ModelInfo) -> b
 pub(super) fn is_native_agent_tool(tool: &RegisteredTool, turn: &TurnContext) -> bool {
     let name = tool.runtime.tool_name();
     // The board registers post as a built-in extension. Client and MCP tools can share its name.
-    name.namespace == turn.config.multi_agent_v2.tool_namespace
+    name.namespace.as_deref() == collaboration_namespace(turn)
         && (tool.is_trusted || (name.name == "post" && !tool.runtime.is_third_party_tool()))
 }
 
@@ -953,6 +957,21 @@ fn v3_report_tool(turn_context: &TurnContext) -> &'static str {
         "post"
     } else {
         "send_message"
+    }
+}
+
+fn collaboration_namespace(turn_context: &TurnContext) -> Option<&str> {
+    let configured = turn_context.config.multi_agent_v2.tool_namespace.as_deref();
+    // The Codex backend reserves collaboration.* and requires its encrypted schemas.
+    // A separate namespace lets profile destinations receive readable task arguments.
+    if configured == Some("collaboration")
+        && turn_context.config.model_provider.is_openai()
+        && AgentMessageTransport::for_config(&turn_context.config)
+            == AgentMessageTransport::Plaintext
+    {
+        Some("profile_agents")
+    } else {
+        configured
     }
 }
 
@@ -971,11 +990,11 @@ fn required_child_management_tool_names(
             &["send_input", "wait_agent", "resume_agent", "close_agent"],
         ),
         MultiAgentVersion::V3 => (
-            turn_context.config.multi_agent_v2.tool_namespace.as_deref(),
+            collaboration_namespace(turn_context),
             &[v3_report_tool(turn_context), "stop_agent", "list_agents"],
         ),
         MultiAgentVersion::V2 => (
-            turn_context.config.multi_agent_v2.tool_namespace.as_deref(),
+            collaboration_namespace(turn_context),
             if turn_context.config.multi_agent_v2.disable_direct_message {
                 &["interrupt_agent", "list_agents"]
             } else {
@@ -1056,8 +1075,11 @@ fn agent_type_description(
     turn_context: &TurnContext,
     default_agent_type_description: &str,
 ) -> String {
-    let agent_type_description =
+    let mut agent_type_description =
         crate::agent::role::spawn_tool_spec::build(&turn_context.config.agent_roles);
+    agent_type_description.push_str(&crate::agent::profile::profiles_description(
+        &turn_context.config,
+    ));
     if agent_type_description.is_empty() {
         default_agent_type_description.to_string()
     } else {
@@ -1741,6 +1763,7 @@ fn add_collaboration_tools(context: &CoreToolPlanContext<'_>, registry: &mut Too
             .features
             .enabled(Feature::HideModelCatalogInContext);
         if multi_agent_v2_enabled(turn_context) {
+            let message_transport = AgentMessageTransport::for_config(&turn_context.config);
             let model_messages = ResolvedModelMessages::from_model(context.model_info);
             let v3 = turn_context.multi_agent_version == MultiAgentVersion::V3;
             let disable_direct_message = turn_context.config.multi_agent_v2.disable_direct_message;
@@ -1785,7 +1808,7 @@ fn add_collaboration_tools(context: &CoreToolPlanContext<'_>, registry: &mut Too
             } else {
                 ToolExposure::DirectModelOnly
             };
-            let tool_namespace = turn_context.config.multi_agent_v2.tool_namespace.as_deref();
+            let tool_namespace = collaboration_namespace(turn_context);
             let native_review = if turn_context
                 .config
                 .guardian_native_multi_agent_history_enabled()
@@ -1846,6 +1869,7 @@ fn add_collaboration_tools(context: &CoreToolPlanContext<'_>, registry: &mut Too
                     /*description_override*/
                     None,
                     model_messages.multi_agent_tool_parameters_override("spawn_agent"),
+                    message_transport,
                 );
                 registry.register_trusted_with_native_review(spawn, exposure, native_review);
             }
@@ -1856,6 +1880,7 @@ fn add_collaboration_tools(context: &CoreToolPlanContext<'_>, registry: &mut Too
                         tool_namespace,
                         description("send_message"),
                         model_messages.multi_agent_tool_parameters_override("send_message"),
+                        message_transport,
                     ),
                     exposure,
                     native_review,
@@ -1867,6 +1892,7 @@ fn add_collaboration_tools(context: &CoreToolPlanContext<'_>, registry: &mut Too
                             tool_namespace,
                             model_messages.multi_agent_tool_description_override("followup_task"),
                             model_messages.multi_agent_tool_parameters_override("followup_task"),
+                            message_transport,
                         ),
                         exposure,
                         native_review,
@@ -1880,6 +1906,7 @@ fn add_collaboration_tools(context: &CoreToolPlanContext<'_>, registry: &mut Too
                         tool_namespace,
                         description("wait_agent"),
                         model_messages.multi_agent_tool_parameters_override("wait_agent"),
+                        message_transport,
                     ),
                     exposure,
                 );
@@ -1895,6 +1922,7 @@ fn add_collaboration_tools(context: &CoreToolPlanContext<'_>, registry: &mut Too
                     tool_namespace,
                     description(stop.name()),
                     model_messages.multi_agent_tool_parameters_override(stop.name()),
+                    message_transport,
                 ),
                 exposure,
                 native_review,
@@ -1905,6 +1933,7 @@ fn add_collaboration_tools(context: &CoreToolPlanContext<'_>, registry: &mut Too
                     tool_namespace,
                     model_messages.multi_agent_tool_description_override("list_agents"),
                     model_messages.multi_agent_tool_parameters_override("list_agents"),
+                    message_transport,
                 ),
                 exposure,
             );
