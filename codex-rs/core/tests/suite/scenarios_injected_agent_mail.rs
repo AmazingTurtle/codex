@@ -349,14 +349,19 @@ async fn injected_agent_message_interrupting_sampling_survives_mid_turn_compacti
         .collect::<serde_json::Result<Vec<_>>>()?;
     assert_eq!(requests.len(), 3);
     let after_compact_input = requests[2]["input"].as_array().expect("request input");
+    // This fixture uses local compaction on a third-party provider. Its wire
+    // request must retain the injected task as a standard user message.
+    let content = serde_json::to_value(&message)?["content"].clone();
     let actual = after_compact_input
         .iter()
-        .filter(|item| item["type"] == "agent_message")
+        .filter(|item| item["content"] == content)
         .cloned()
         .collect::<Vec<_>>();
     assert_eq!(
         responses::strip_metadata_from_json(json!(actual)),
-        responses::strip_metadata_from_json(serde_json::to_value([message])?)
+        responses::strip_metadata_from_json(json!([{
+            "type": "message", "role": "user", "content": content,
+        }]))
     );
     let entries = requests.iter().map(SnapshotEntry::body).collect::<Vec<_>>();
     insta::assert_snapshot!(context_snapshot::format_context_snapshot(

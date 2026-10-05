@@ -595,11 +595,17 @@ async fn managed_restart_preserves_child_result_received_during_drain() -> Resul
     let requests = mock.requests().await;
     let resumed: serde_json::Value =
         serde_json::from_slice(requests.last().context("resumed request")?)?;
+    // Better Codex sends agent messages to non-OpenAI providers as standard user messages.
     let results: Vec<_> = resumed["input"]
         .as_array()
         .context("resumed input")?
         .iter()
-        .filter(|item| item["type"] == "agent_message" && item["author"] == "/root/child")
+        .filter(|item| {
+            (item["type"] == "agent_message" && item["author"] == "/root/child")
+                || (item["type"] == "message"
+                    && item["role"] == "user"
+                    && item["content"].to_string().contains("Sender: /root/child"))
+        })
         .map(|item| item["content"].clone())
         .collect();
     successor.kill().await?;

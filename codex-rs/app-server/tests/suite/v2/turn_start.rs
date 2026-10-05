@@ -4868,29 +4868,39 @@ async fn direct_input_to_multi_agent_v2_subagent_is_rejected(
         ]),
     )
     .await;
-    let _child_turn =
-        responses::mount_sse_once_match(
-            &server,
-            |req: &wiremock::Request| {
-                let body: Value = serde_json::from_slice(&req.body).expect("Responses request");
-                body["input"].as_array().expect("input").iter().any(|item| {
-                    item["type"] == "agent_message" && item["recipient"] == "/root/worker"
-                })
-            },
-            responses::sse(vec![
-                responses::ev_assistant_message("msg-child-ready", "Child ready."),
-                responses::ev_completed("resp-child-ready"),
-            ]),
-        )
-        .await;
+    let is_worker_task = |item: &Value| {
+        (item["type"] == "agent_message" && item["recipient"] == "/root/worker")
+            || (item["type"] == "message"
+                && item["role"] == "user"
+                && item["content"].to_string().contains("Message Type:")
+                && item["content"].to_string().contains(CHILD_PROMPT))
+    };
+    let _child_turn = responses::mount_sse_once_match(
+        &server,
+        move |req: &wiremock::Request| {
+            let body: Value = serde_json::from_slice(&req.body).expect("Responses request");
+            body["input"]
+                .as_array()
+                .expect("input")
+                .iter()
+                .any(is_worker_task)
+        },
+        responses::sse(vec![
+            responses::ev_assistant_message("msg-child-ready", "Child ready."),
+            responses::ev_completed("resp-child-ready"),
+        ]),
+    )
+    .await;
     let _parent_follow_up = responses::mount_sse_once_match(
         &server,
-        |req: &wiremock::Request| {
+        move |req: &wiremock::Request| {
             let body: Value = serde_json::from_slice(&req.body).expect("Responses request");
             body_contains(req, SPAWN_CALL_ID)
-                && !body["input"].as_array().expect("input").iter().any(|item| {
-                    item["type"] == "agent_message" && item["recipient"] == "/root/worker"
-                })
+                && !body["input"]
+                    .as_array()
+                    .expect("input")
+                    .iter()
+                    .any(is_worker_task)
         },
         responses::sse(vec![
             responses::ev_assistant_message("msg-parent-done", "Parent done."),
@@ -5324,16 +5334,27 @@ async fn direct_input_to_multi_agent_v2_subagent_is_rejected(
         }),
     )
     .await??;
+    // Better Codex sends agent messages to non-OpenAI providers as standard user messages.
+    let projected_agent_mail = json!({
+        "type": "message",
+        "role": "user",
+        "content": agent_mail["content"],
+    });
     assert_eq!(
         delivered
             .requests()
             .into_iter()
-            .flat_map(|request| request.inputs_of_type("agent_message"))
-            .filter(|item| item["content"] == agent_mail["content"])
+            .flat_map(|request| {
+                ["agent_message", "message"]
+                    .into_iter()
+                    .flat_map(|kind| request.inputs_of_type(kind))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|item| item["content"] == projected_agent_mail["content"])
             .map(responses::strip_metadata_from_json)
             .map(responses::strip_response_item_ids_from_json)
             .collect::<Vec<_>>(),
-        vec![agent_mail],
+        vec![projected_agent_mail],
     );
 
     Ok(())
