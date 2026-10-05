@@ -8,6 +8,7 @@ use crate::agent::child_config::build_agent_resume_config;
 use crate::agent::helper_daybreak;
 use crate::agent::history::load_agent_model_context;
 use crate::agent::history::prepare_forked_history;
+use crate::agent::profile::apply_role_profile_for_resume;
 use crate::agent::role::apply_role_to_config;
 use crate::agent::types::AgentMetadata;
 use crate::agent::types::LiveAgent;
@@ -308,7 +309,7 @@ impl LocalAgentControl {
             history_revision: history.revision,
             conversation_id: thread_id,
             history: Arc::new(history.items),
-            rollout_path: stored_thread.rollout_path,
+            rollout_path: stored_thread.rollout_path.clone(),
         });
         if !initial_history
             .get_multi_agent_version()
@@ -411,6 +412,9 @@ impl LocalAgentControl {
                 ),
             };
 
+            apply_role_profile_for_resume(&mut config, Some(&role_name), &stored_thread)
+                .await
+                .map_err(CodexErr::InvalidRequest)?;
             apply_role_to_config(&mut config, Some(&role_name))
                 .await
                 .map_err(CodexErr::InvalidRequest)?;
@@ -1207,7 +1211,7 @@ impl LocalAgentControl {
 
     async fn resume_single_agent_from_rollout(
         &self,
-        config: Config,
+        mut config: Config,
         thread_id: ThreadId,
         session_source: SessionSource,
         required_session_id: SessionId,
@@ -1232,6 +1236,18 @@ impl LocalAgentControl {
             .map_err(|err| CodexErr::InvalidRequest(format!("invalid stored agent path: {err}")))?;
         let resumed_agent_nickname = stored_thread.agent_nickname.clone();
         let resumed_agent_role = stored_thread.agent_role.clone();
+        if apply_role_profile_for_resume(&mut config, resumed_agent_role.as_deref(), &stored_thread)
+            .await
+            .map_err(CodexErr::InvalidRequest)?
+        {
+            apply_role_to_config(&mut config, resumed_agent_role.as_deref())
+                .await
+                .map_err(CodexErr::InvalidRequest)?;
+            if let Some(model) = &stored_thread.model {
+                config.model = Some(model.clone());
+            }
+            config.service_tier = self.root_service_tier();
+        }
         let initial_history = InitialHistory::Resumed(ResumedHistory {
             history_revision: history.revision,
             conversation_id: thread_id,

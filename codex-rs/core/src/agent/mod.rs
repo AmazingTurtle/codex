@@ -5,6 +5,7 @@ pub(crate) mod control;
 pub(crate) mod helper_daybreak;
 mod history;
 pub(crate) mod host;
+pub(crate) mod profile;
 mod registry;
 pub(crate) mod role;
 pub(crate) mod status;
