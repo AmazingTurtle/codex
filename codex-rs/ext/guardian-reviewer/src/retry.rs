@@ -134,6 +134,14 @@ async fn wait_before_guardian_retry(
     let retry_delay = Duration::from_millis((exponential_delay * jitter) as u64);
     let now = Instant::now();
     let requested_retry_at = (now + retry_delay).max(retry_not_before.unwrap_or(now));
+    // Waiting cannot help when the service only accepts another attempt after the deadline.
+    if let (Some(not_before), ReviewDeadline::At(at)) = (retry_not_before, deadline)
+        && now < at
+        && not_before >= at
+        && !external_cancel.is_some_and(CancellationToken::is_cancelled)
+    {
+        return Some(GuardianReviewError::ServiceUnavailable);
+    }
     let retry_at = deadline.cap(requested_retry_at);
     let (failure_reason, error_info) = match outcome {
         GuardianReviewOutcome::Error(error) => (
@@ -228,6 +236,7 @@ pub fn should_retry_guardian_review(outcome: &GuardianReviewOutcome) -> bool {
                 error_info: None, ..
             }
             | GuardianReviewError::Timeout
+            | GuardianReviewError::ServiceUnavailable
             | GuardianReviewError::Cancelled,
         ) => false,
     }

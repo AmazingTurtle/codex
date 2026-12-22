@@ -183,6 +183,33 @@ async fn guardian_review_retry_wait_honors_deadline() {
     assert!(matches!(error, Some(GuardianReviewError::Timeout)));
 }
 
+#[test_case::test_case(30, None; "wait within the deadline retries")]
+#[test_case::test_case(300, Some(GuardianReviewError::ServiceUnavailable); "wait beyond the deadline stops at once")]
+#[tokio::test(start_paused = true)]
+async fn server_wait_is_compared_with_the_review_deadline(
+    wait_secs: u64,
+    expected: Option<GuardianReviewError>,
+) {
+    let started_at = Instant::now();
+    let retry_at = started_at + Duration::from_secs(wait_secs);
+    let error = wait_before_guardian_retry(
+        /*attempt_count*/ 1,
+        /*max_attempts*/ 3,
+        &GuardianReviewOutcome::Error(GuardianReviewError::session_with_error_info(
+            anyhow::anyhow!("overloaded"),
+            CodexErrorInfo::ServerOverloaded,
+        )),
+        Some(retry_at),
+        ReviewDeadline::from_timeout(Some(Duration::from_secs(90))),
+        /*external_cancel*/ None,
+    )
+    .await;
+
+    let expected_wait = if expected.is_some() { 0 } else { wait_secs };
+    assert_eq!(format!("{error:?}"), format!("{expected:?}"));
+    assert_eq!(started_at.elapsed().as_secs(), expected_wait);
+}
+
 #[test_case::test_case(2, Some(Duration::from_secs(90)); "recovers with fresh evidence")]
 #[test_case::test_case(4, Some(Duration::from_secs(90)); "exhausts the shared budget")]
 #[test_case::test_case(4, None; "unlimited exhausts attempt budget")]

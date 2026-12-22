@@ -652,7 +652,7 @@ mod tests {
     }
     #[test_case("retry", 2, 2000)]
     #[test_case("cancelled", 1, 0)]
-    #[test_case("deadline", 1, 1000)]
+    #[test_case("deadline", 1, 0)]
     #[tokio::test(start_paused = true)]
     async fn retry_telemetry_records_waits_and_only_counts_resubmissions(
         outcome: &str,

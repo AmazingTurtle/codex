@@ -145,6 +145,17 @@ pub(crate) async fn handle_response_stream_error(
         return Err(err);
     };
     let retry_after = err.retry_after();
+    // Let the review owner fall back at once instead of sleeping past its whole time limit.
+    if retry_after.is_some()
+        && crate::guardian::is_basic_session_source(&turn_context.session_source)
+        && turn_context
+            .config
+            .guardian_review_timeout
+            .is_some_and(|timeout| delay >= timeout)
+    {
+        record_exhausted_retry(sess, turn_context, retry_after);
+        return Err(err);
+    }
 
     let post_turn = matches!(phase, Some(CompactionPhase::PostTurn));
     if turn_context
@@ -237,13 +248,21 @@ pub(crate) async fn handle_response_stream_error(
         return Ok(());
     }
 
+    record_exhausted_retry(sess, turn_context, retry_after);
+    Err(err)
+}
+
+fn record_exhausted_retry(
+    sess: &Session,
+    turn_context: &TurnContext,
+    retry_after: Option<RetryAfter>,
+) {
     sess.services
         .thread_extension_data
         .insert(ExhaustedResponseRetry {
             turn_id: turn_context.sub_id.clone(),
             retry_at: retry_after.map(RetryAfter::deadline),
         });
-    Err(err)
 }
 
 fn should_report_first_websocket_retry(err: &CodexErr, delay: Duration) -> bool {

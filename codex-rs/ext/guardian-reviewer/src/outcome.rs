@@ -29,6 +29,8 @@ pub enum GuardianReviewError {
         message: String,
     },
     Timeout,
+    /// The service asked for a longer wait than this review has left.
+    ServiceUnavailable,
     Cancelled,
     /// The action is still pending, but its authorization evidence changed during review.
     StaleAuthorization,
@@ -67,7 +69,7 @@ impl GuardianReviewError {
     pub fn failure_reason(&self) -> GuardianReviewFailureReason {
         match self {
             Self::PromptBuild { .. } => GuardianReviewFailureReason::PromptBuildError,
-            Self::Session { .. } | Self::InputBudgetExceeded => {
+            Self::Session { .. } | Self::InputBudgetExceeded | Self::ServiceUnavailable => {
                 GuardianReviewFailureReason::SessionError
             }
             Self::Parse { .. } => GuardianReviewFailureReason::ParseError,

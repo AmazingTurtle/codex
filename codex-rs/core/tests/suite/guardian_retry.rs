@@ -2,6 +2,7 @@
 
 use anyhow::Context;
 use anyhow::Result;
+use codex_config::test_support::CloudConfigBundleFixture;
 use codex_core::config::Constrained;
 use codex_core::context::UserGoalUpdate;
 use codex_protocol::AgentPath;
@@ -12,6 +13,7 @@ use codex_protocol::protocol::AskForApproval;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::InterAgentCommunication;
 use codex_protocol::protocol::Op;
+use codex_protocol::protocol::ReviewDecision;
 use codex_protocol::protocol::SandboxPolicy;
 use core_test_support::responses::*;
 use core_test_support::skip_if_no_network;
@@ -569,5 +571,103 @@ async fn guardian_stale_approval_replaces_review_and_preserves_earlier_context()
     assert_eq!(contents.lines().collect::<Vec<_>>(), vec!["pending"]);
     test.codex.shutdown_and_wait().await?;
     model.shutdown().await;
+    Ok(())
+}
+
+#[test_case(false; "optional_review_asks_the_user")]
+#[test_case(true; "required_review_rejects_the_action")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn overload_beyond_the_review_deadline_does_not_wait(required: bool) -> Result<()> {
+    skip_if_no_network!(Ok(()));
+    skip_if_wine_exec!(
+        Ok(()),
+        "Guardian approval actions require host-native paths"
+    );
+    let server = start_mock_server().await;
+    let mut builder = test_codex().with_config(|config| {
+        config.permissions.approval_policy = Constrained::allow_any(AskForApproval::OnRequest);
+        config.approvals_reviewer = ApprovalsReviewer::AutoReview;
+    });
+    if required {
+        builder = builder.with_model("gpt-5.5").with_cloud_config_bundle(
+            CloudConfigBundleFixture::loader_with_enterprise_requirement(
+                "[auto_review]\nrequired_on_models = [\"gpt-5.5\"]\n",
+            ),
+        );
+    }
+    let test = builder.build_with_auto_env(&server).await?;
+    let command = json!({
+        "cmd": "echo unexpected",
+        "sandbox_permissions": "require_escalated",
+        "justification": "Run the requested command.",
+    });
+    let requests = mount_sse_sequence(
+        &server,
+        vec![
+            sse(vec![
+                ev_function_call("command", "exec_command", &command.to_string()),
+                ev_completed("parent-call"),
+            ]),
+            sse(vec![json!({
+                "type": "response.failed",
+                "response": {
+                    "id": "overloaded-review",
+                    "error": {
+                        "code": "server_is_overloaded",
+                        "message": "Our servers are currently overloaded.",
+                        "headers": { "retry-after": "300" },
+                    },
+                },
+            })]),
+            sse(vec![ev_completed("parent-done")]),
+        ],
+    )
+    .await;
+    test.codex
+        .start_or_steer_turn(codex_core::TurnInputRequest::user_input(vec![
+            codex_protocol::user_input::UserInput::Text {
+                text: "Run the command if it is approved.".to_owned(),
+                text_elements: vec![],
+            },
+        ]))
+        .await?;
+    // The event helper gives up long before the 90-second review deadline.
+    let event = wait_for_event(&test.codex, |event| {
+        matches!(
+            event,
+            EventMsg::ExecApprovalRequest(_) | EventMsg::TurnComplete(_)
+        )
+    })
+    .await;
+    assert_eq!(matches!(event, EventMsg::ExecApprovalRequest(_)), !required);
+    if let EventMsg::ExecApprovalRequest(approval) = event {
+        test.codex
+            .submit(Op::ExecApproval {
+                id: approval.effective_approval_id(),
+                turn_id: None,
+                decision: ReviewDecision::denied("rejected by user"),
+            })
+            .await?;
+        wait_for_event(&test.codex, |event| {
+            matches!(event, EventMsg::TurnComplete(_))
+        })
+        .await;
+    }
+    let requests = requests.requests();
+    assert_eq!(
+        requests.len(),
+        3,
+        "the overloaded review must not be retried"
+    );
+    assert!(
+        requests[2]
+            .function_call_output("command")
+            .to_string()
+            .contains(if required {
+                "the review service is overloaded"
+            } else {
+                "rejected by user"
+            })
+    );
     Ok(())
 }

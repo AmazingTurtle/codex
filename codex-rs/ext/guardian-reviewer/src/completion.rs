@@ -30,9 +30,12 @@ const STALE_AUTHORIZATION_INSTRUCTIONS: &str = concat!(
 );
 const INPUT_BUDGET_MESSAGE: &str =
     "the complete action and minimum review context exceed the reviewer input budget";
+const SERVICE_UNAVAILABLE_MESSAGE: &str =
+    "the review service is overloaded and asked to wait longer than the review time limit";
 
 pub struct ReviewCompletion {
-    /// `None` requests user approval after optional review exhausts its input budget.
+    /// `None` requests user approval after optional review exhausts its input budget
+    /// or the review service is unavailable for the rest of the review.
     pub decision: Option<ReviewDecision>,
     /// Absent for actions reviewed without an action-specific client report.
     pub event: Option<GuardianAssessmentEvent>,
@@ -92,9 +95,16 @@ pub fn complete_review(
         GuardianReviewOutcome::Error(error) => {
             analytics.failure_reason = Some(error.failure_reason());
             match error {
-                GuardianReviewError::InputBudgetExceeded if !require_guardian => {
-                    let rationale =
-                        format!("Automatic approval review failed: {INPUT_BUDGET_MESSAGE}");
+                GuardianReviewError::InputBudgetExceeded
+                | GuardianReviewError::ServiceUnavailable
+                    if !require_guardian =>
+                {
+                    let message = if matches!(error, GuardianReviewError::ServiceUnavailable) {
+                        SERVICE_UNAVAILABLE_MESSAGE
+                    } else {
+                        INPUT_BUDGET_MESSAGE
+                    };
+                    let rationale = format!("Automatic approval review failed: {message}");
                     analytics.decision = GuardianReviewDecision::Aborted;
                     analytics.terminal_status = GuardianReviewTerminalStatus::Aborted;
                     if let Some(event) = event.as_mut() {
@@ -141,11 +151,13 @@ pub fn complete_review(
                 }
                 GuardianReviewError::StaleAuthorization
                 | GuardianReviewError::InputBudgetExceeded
+                | GuardianReviewError::ServiceUnavailable
                 | GuardianReviewError::PromptBuild { .. }
                 | GuardianReviewError::Session { .. }
                 | GuardianReviewError::Parse { .. } => {
                     let message = match &error {
                         GuardianReviewError::InputBudgetExceeded => INPUT_BUDGET_MESSAGE,
+                        GuardianReviewError::ServiceUnavailable => SERVICE_UNAVAILABLE_MESSAGE,
                         GuardianReviewError::StaleAuthorization => {
                             "authorization changed before approval could be applied"
                         }
